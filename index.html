@@ -9,6 +9,20 @@
 html,body{height:100%;background:#0f0f12;overflow:hidden}
 body{font:12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#8d8d9a}
 #fr{position:fixed;left:0;right:0;top:0;bottom:calc(56px + env(safe-area-inset-bottom))}
+#home{position:absolute;inset:0;overflow:auto;padding:max(22px,env(safe-area-inset-top)) 18px 24px;display:none}
+#home.on{display:block}
+#home .in{max-width:760px;margin:0 auto}
+#home h1{font:600 28px/1.1 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;color:#ececf1;margin-top:6px}
+#home .dt{color:#8d8d9a;font-size:14px;margin:6px 0 22px;font-variant-numeric:tabular-nums}
+#home .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media(min-width:600px){#home .grid{grid-template-columns:repeat(3,1fr)}}
+#home .tile{border:1px solid #2b2b33;background:#1a1a1f;border-radius:20px;padding:18px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:14px;color:#ececf1;font:inherit;text-align:left;min-height:118px;cursor:pointer}
+#home .tile:active{background:#25252c}
+#home .tile .ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center}
+#home .tile svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#home .tile b{font-size:16px;font-weight:600}
+#home .tile small{display:block;color:#8d8d9a;font-size:12px;margin-top:2px;font-weight:400}
+@media(max-width:420px){#bar button{font-size:10px}}
 #fr iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#0f0f12;display:none}
 #fr iframe.on{display:block}
 #bar{position:fixed;left:0;right:0;bottom:0;height:calc(56px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex;background:#141418;border-top:1px solid #2b2b33;z-index:9}
@@ -28,6 +42,7 @@ body{font:12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;col
 <nav id="bar"></nav>
 <script>
 const TABS=[
+ ['home','Главная',null,'<path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/>'],
  ['plan','Календарь','../planirovshchik/','<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M8.5 15l2.2 2.2L15.5 13"/>'],
  ['notes','Заметки','../pastor/?embed=notes','<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
  ['bible','Библия','../slovo/','<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11M11 7v5M9 9h4"/>'],
@@ -35,16 +50,24 @@ const TABS=[
  ['fin','Финансы','finance/','<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/>'],
  ['res','Ресурсы','resources/','<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>']
 ];
+const META={plan:['Календарь','Градинариан: задачи и планы','#5b7cfa'],notes:['Заметки','Notion-копия, страницы и граф','#e8a33d'],bible:['Библия','Слово: чтение и изучение','#2f9e8f'],read:['Читалка','Книги, выделение, заметки','#c0643c'],fin:['Финансы','Счета, расходы, бюджет','#e5484d'],res:['Ресурсы','Ссылки и материалы','#8b7bff']};
 const fr=document.getElementById('fr'),bar=document.getElementById('bar');
+const home=document.createElement('div');home.id='home';
+home.innerHTML='<div class="in"><h1>Мой центр</h1><div class="dt" id="hdt"></div><div class="grid">'+TABS.filter(t=>t[0]!=='home').map(t=>`<button class="tile" data-k="${t[0]}"><span class="ico" style="background:${META[t[0]][2]}"><svg viewBox="0 0 24 24">${t[3]}</svg></span><span><b>${META[t[0]][0]}</b><small>${META[t[0]][1]}</small></span></button>`).join('')+'</div></div>';
+fr.appendChild(home);
+home.addEventListener('click',e=>{const b=e.target.closest('.tile');if(b)show(b.dataset.k)});
+const MN=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'],WN=['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'];
+function hdt(){const d=new Date(),p=n=>String(n).padStart(2,'0');document.getElementById('hdt').textContent=WN[d.getDay()]+', '+d.getDate()+' '+MN[d.getMonth()]+' '+d.getFullYear()+' · '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())}
+setInterval(hdt,1000);hdt();
 let cur=null;
-try{cur=localStorage.getItem('center.tab')}catch(e){}
-if(!TABS.some(t=>t[0]===cur))cur='plan';
+cur='home';
 bar.innerHTML=TABS.map(t=>`<button data-k="${t[0]}"><svg viewBox="0 0 24 24">${t[3]}</svg>${t[1]}</button>`).join('');
 function show(k){
   cur=k;try{localStorage.setItem('center.tab',k)}catch(e){}
   const t=TABS.find(x=>x[0]===k);
-  let f=document.getElementById('f-'+k);
-  if(!f){f=document.createElement('iframe');f.id='f-'+k;f.src=t[2];f.allow='clipboard-read; clipboard-write';fr.appendChild(f)}
+  home.classList.toggle('on',k==='home');
+  let f=k==='home'?null:document.getElementById('f-'+k);
+  if(k!=='home'&&!f){f=document.createElement('iframe');f.id='f-'+k;f.src=t[2];f.allow='clipboard-read; clipboard-write';fr.appendChild(f)}
   fr.querySelectorAll('iframe').forEach(x=>x.classList.toggle('on',x===f));
   bar.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
   history.replaceState(null,'','#'+k);
