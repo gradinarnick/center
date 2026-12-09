@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#0f0f12"><title>Ресурсы</title>
+<style>
+:root{--bg:#0f0f12;--card:#1a1a1f;--card2:#25252c;--line:#2b2b33;--tx:#ececf1;--mut:#8d8d9a;--acc:#8b7bff}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--bg);color:var(--tx);font:15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+#app{max-width:760px;margin:0 auto;padding:0 12px calc(40px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;background:var(--bg);padding:max(10px,env(safe-area-inset-top)) 0 8px;z-index:3}
+.row{display:flex;gap:8px;align-items:center}
+h1{font-size:22px;flex:1;padding-left:2px}
+.ib{border:0;background:var(--card);width:38px;height:38px;border-radius:11px;font-size:18px;flex:none}
+.ib.pri{background:var(--acc);color:#fff}
+#q{width:100%;margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:10px 12px;outline:none}
+#q:focus,.f input:focus,.f select:focus,.f textarea:focus{border-color:var(--acc)}
+.cat{margin-top:16px}
+.ch{display:flex;align-items:center;gap:8px;padding:0 4px 6px;color:var(--mut);font-size:12.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.ch span{flex:1}.ch button{border:0;background:none;color:var(--mut);font-size:16px;padding:2px 6px}
+.list{background:var(--card);border-radius:14px;overflow:hidden}
+.it{display:flex;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}
+.it:last-child{border-bottom:0}.it:active{background:var(--card2)}
+.ic{flex:none;width:36px;height:36px;border-radius:10px;background:var(--card2);display:grid;place-items:center;font-size:17px;overflow:hidden}
+.ic img{width:22px;height:22px}
+.tx{flex:1;min-width:0}.tt{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb{color:var(--mut);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed{border:0;background:none;color:var(--mut);font-size:16px;padding:6px;flex:none}
+.empty{color:var(--mut);text-align:center;padding:26px 10px;font-size:14px}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+@media(min-width:700px){.ov{align-items:center}}
+.sheet{background:#17171c;width:100%;max-width:480px;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+@media(min-width:700px){.sheet{border-radius:18px}}
+.f{margin-top:12px}.f label{display:block;font-size:12px;color:var(--mut);margin-bottom:5px}
+.f input,.f select,.f textarea{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none}
+.btns{display:flex;gap:8px;margin-top:16px}.btn{flex:1;border:1px solid var(--line);background:var(--card2);border-radius:10px;padding:11px;font-weight:600}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn.d{color:#ff6b6b}
+.hidden{display:none!important}
+</style></head><body><div id="app">
+<header><div class="row"><h1>Ресурсы</h1><button class="ib" id="more" title="Ещё">⋯</button><button class="ib pri" id="add" title="Добавить">＋</button></div><input id="q" placeholder="Поиск по ссылкам" autocomplete="off"></header>
+<main id="main"></main></div>
+<div class="ov hidden" id="ov"><div class="sheet" id="sheet"></div></div>
+<input type="file" id="imp" accept=".json" hidden>
+<script>
+const KEY='center.res.v1';
+const $=s=>document.querySelector(s);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function seed(){const c=['Сайты','Материалы','Церковное руководство','Рабочий курс'].map((n,i)=>({id:'c'+i,name:n}));
+ return{cats:c,items:[
+  {id:uid(),cat:'c0',title:'Адвентисты седьмого дня',url:'https://www.adventist.org',note:'Официальный сайт Всемирной Церкви'},
+  {id:uid(),cat:'c1',title:'Сочинения Эллен Уайт',url:'https://egwwritings.org',note:'Книги и тексты онлайн'},
+  {id:uid(),cat:'c2',title:'Church Manual',url:'https://www.adventist.org/church-manual/',note:'Церковное руководство'}]}}
+let D;try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!D||!D.cats)D=seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
+const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return u}};
+const norm=u=>{u=(u||'').trim();return u&&!/^[a-z][a-z0-9+.-]*:/i.test(u)?'https://'+u:u};
+function render(){const q=$('#q').value.trim().toLowerCase();let h='';
+ for(const c of D.cats){const L=D.items.filter(i=>i.cat===c.id&&(!q||(i.title+' '+i.url+' '+(i.note||'')).toLowerCase().includes(q)));
+  if(q&&!L.length)continue;
+  h+=`<section class="cat"><div class="ch"><span>${esc(c.name)}</span><button data-ec="${c.id}" title="Раздел">✎</button></div><div class="list">`+
+  (L.length?L.map(i=>`<a class="it" href="${esc(i.url)}" target="_blank" rel="noopener"><div class="ic"><img src="https://www.google.com/s2/favicons?domain=${esc(host(i.url))}&sz=64" alt="" onerror="this.replaceWith(document.createTextNode('🔗'))"></div><div class="tx"><div class="tt">${esc(i.title)}</div><div class="sb">${esc(i.note||host(i.url))}</div></div><button class="ed" data-ei="${i.id}" title="Изменить">✎</button></a>`).join(''):`<div class="empty">Пусто. Нажми ＋, чтобы добавить ссылку.</div>`)+`</div></section>`}
+ $('#main').innerHTML=h||'<div class="empty">Ничего не найдено</div>'}
+function open(html){$('#sheet').innerHTML=html;$('#ov').classList.remove('hidden')}
+function close(){$('#ov').classList.add('hidden')}
+function itemForm(id){const it=id?D.items.find(x=>x.id===id):{title:'',url:'',note:'',cat:D.cats[0].id};
+ open(`<b style="font-size:17px">${id?'Ссылка':'Новая ссылка'}</b>
+ <div class="f"><label>Название</label><input id="fT" value="${esc(it.title)}"></div>
+ <div class="f"><label>Адрес сайта</label><input id="fU" value="${esc(it.url)}" placeholder="example.com" inputmode="url" autocapitalize="off"></div>
+ <div class="f"><label>Описание</label><input id="fN" value="${esc(it.note||'')}"></div>
+ <div class="f"><label>Раздел</label><select id="fC">${D.cats.map(c=>`<option value="${c.id}" ${c.id===it.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+ <div class="btns"><button class="btn pri" id="ok">Сохранить</button>${id?'<button class="btn d" id="del">Удалить</button>':''}<button class="btn" id="no">Отмена</button></div>`);
+ $('#ok').onclick=()=>{const url=norm($('#fU').value);if(!url){$('#fU').focus();return}const o={id:id||uid(),title:$('#fT').value.trim()||host(url),url,note:$('#fN').value.trim(),cat:$('#fC').value};
+  if(id)D.items[D.items.findIndex(x=>x.id===id)]=o;else D.items.push(o);save();close();render()};
+ if($('#del'))$('#del').onclick=function(){if(!this.dataset.a){this.dataset.a=1;this.textContent='Нажми ещё раз';return}D.items=D.items.filter(x=>x.id!==id);save();close();render()};
+ $('#no').onclick=close;setTimeout(()=>$('#fU').focus(),50)}
+function catForm(id){const c=id?D.cats.find(x=>x.id===id):{name:''};
+ open(`<b style="font-size:17px">${id?'Раздел':'Новый раздел'}</b><div class="f"><label>Название</label><input id="fT" value="${esc(c.name)}"></div>
+ <div class="btns"><button class="btn pri" id="ok">Сохранить</button>${id?'<button class="btn d" id="del">Удалить</button>':''}<button class="btn" id="no">Отмена</button></div>`);
+ $('#ok').onclick=()=>{const n=$('#fT').value.trim();if(!n)return;if(id)c.name=n;else D.cats.push({id:uid(),name:n});save();close();render()};
+ if($('#del'))$('#del').onclick=function(){if(!this.dataset.a){this.dataset.a=1;this.textContent='Удалить с ссылками? Ещё раз';return}D.cats=D.cats.filter(x=>x.id!==id);D.items=D.items.filter(x=>x.cat!==id);save();close();render()};
+ $('#no').onclick=close;setTimeout(()=>$('#fT').focus(),50)}
+function moreMenu(){open(`<b style="font-size:17px">Ещё</b><div class="btns" style="flex-direction:column"><button class="btn" id="nc">＋ Новый раздел</button><button class="btn" id="ex">Скачать копию</button><button class="btn" id="im">Восстановить из файла</button><button class="btn" id="no">Закрыть</button></div>`);
+ $('#nc').onclick=()=>catForm();$('#no').onclick=close;$('#im').onclick=()=>$('#imp').click();
+ $('#ex').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='resources.json';a.click()}}
+$('#add').onclick=()=>itemForm();$('#more').onclick=moreMenu;$('#q').oninput=render;
+$('#ov').onclick=e=>{if(e.target.id==='ov')close()};
+$('#main').addEventListener('click',e=>{const b=e.target.closest('[data-ei],[data-ec]');if(!b)return;e.preventDefault();e.stopPropagation();b.dataset.ei?itemForm(b.dataset.ei):catForm(b.dataset.ec)});
+$('#imp').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.cats||!o.items)throw 0;D=o;save();close();render()}catch(x){alert('Это не файл копии')}};r.readAsText(f)};
+render();
+</script></body></html>
