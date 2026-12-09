@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#0f0f12"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.svg">
+<title>Мой центр</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#0f0f12;overflow:hidden}
+body{font:12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#8d8d9a}
+#fr{position:fixed;left:0;right:0;top:0;bottom:calc(56px + env(safe-area-inset-bottom))}
+#fr iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#0f0f12;display:none}
+#fr iframe.on{display:block}
+#bar{position:fixed;left:0;right:0;bottom:0;height:calc(56px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex;background:#141418;border-top:1px solid #2b2b33;z-index:9}
+#bar button{flex:1;border:0;background:none;color:#8d8d9a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:inherit}
+#bar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#bar button.on{color:#8b7bff}
+#bar button.on svg{stroke-width:2.2}
+</style></head><body>
+<div id="fr"></div>
+<nav id="bar"></nav>
+<script>
+const TABS=[
+ ['plan','Планы','../planirovshchik/','<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M8.5 15l2.2 2.2L15.5 13"/>'],
+ ['notes','Заметки','../pastor/','<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
+ ['bible','Библия','../slovo/','<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11M11 7v5M9 9h4"/>'],
+ ['read','Читалка','../slovo/#reader','<path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/>'],
+ ['fin','Финансы','finance/','<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/>']
+];
+const fr=document.getElementById('fr'),bar=document.getElementById('bar');
+let cur=null;
+try{cur=localStorage.getItem('center.tab')}catch(e){}
+if(!TABS.some(t=>t[0]===cur))cur='plan';
+bar.innerHTML=TABS.map(t=>`<button data-k="${t[0]}"><svg viewBox="0 0 24 24">${t[3]}</svg>${t[1]}</button>`).join('');
+function show(k){
+  cur=k;try{localStorage.setItem('center.tab',k)}catch(e){}
+  const t=TABS.find(x=>x[0]===k);
+  let f=document.getElementById('f-'+k);
+  if(!f){f=document.createElement('iframe');f.id='f-'+k;f.src=t[2];f.allow='clipboard-read; clipboard-write';fr.appendChild(f)}
+  fr.querySelectorAll('iframe').forEach(x=>x.classList.toggle('on',x===f));
+  bar.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+  history.replaceState(null,'','#'+k);
+}
+bar.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k===cur){const f=document.getElementById('f-'+cur);if(f&&b.dataset.k==='read'){f.src=f.src}return}show(b.dataset.k)});
+const h=location.hash.slice(1);show(TABS.some(t=>t[0]===h)?h:cur);
+</script></body></html>
