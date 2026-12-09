@@ -48,9 +48,10 @@ const TABS=[
  ['bible','Библия','../slovo/','<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11M11 7v5M9 9h4"/>'],
  ['read','Читалка','../slovo/#reader','<path d="M3 5.5C5.5 4 9 4 12 6c3-2 6.5-2 9-.5V19c-2.5-1.5-6-1.5-9 .5-3-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/>'],
  ['fin','Финансы','finance/','<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/>'],
+ ['health','Здоровье','health/','<path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/>'],
  ['res','Ресурсы','resources/','<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>']
 ];
-const META={plan:['Календарь','Градинариан: задачи и планы','#5b7cfa'],notes:['Заметки','Своя Notion-копия','#e8a33d'],bible:['Библия','Слово: чтение и изучение','#2f9e8f'],read:['Читалка','Книги, выделение, заметки','#c0643c'],fin:['Финансы','Счета, расходы, бюджет','#e5484d'],res:['Ресурсы','Ссылки и материалы','#8b7bff']};
+const META={plan:['Календарь','Градинариан: задачи и планы','#5b7cfa'],notes:['Заметки','Своя Notion-копия','#e8a33d'],bible:['Библия','Слово: чтение и изучение','#2f9e8f'],read:['Читалка','Книги, выделение, заметки','#c0643c'],fin:['Финансы','Счета, расходы, бюджет','#e5484d'],health:['Здоровье','Вода, вес, сон','#16a34a'],res:['Ресурсы','Ссылки и материалы','#8b7bff']};
 const fr=document.getElementById('fr'),bar=document.getElementById('bar');
 const home=document.createElement('div');home.id='home';
 home.innerHTML='<div class="in"><h1>Мой центр</h1><div class="dt" id="hdt"></div><div class="grid">'+TABS.filter(t=>t[0]!=='home').map(t=>`<button class="tile" data-k="${t[0]}"><span class="ico" style="background:${META[t[0]][2]}"><svg viewBox="0 0 24 24">${t[3]}</svg></span><span><b>${META[t[0]][0]}</b><small>${META[t[0]][1]}</small></span></button>`).join('')+'</div></div>';
