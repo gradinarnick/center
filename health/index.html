@@ -13,14 +13,23 @@ button{font:inherit;border:0;border-radius:10px;padding:9px 14px;background:var(
 button.g{background:var(--bg);color:var(--t);border:1px solid var(--l)}
 .big{font-size:34px;font-weight:700}.m{color:var(--m);font-size:14px}
 .bar{height:12px;border-radius:6px;background:var(--l);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:#3b82f6;width:0;transition:width .3s}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}.tabs button{background:var(--c);color:var(--t);border:1px solid var(--l);white-space:nowrap}.tabs button.on{background:var(--a);color:#fff;border-color:var(--a)}
+.p{display:none}.p.on{display:block}.x{background:none;color:var(--m);padding:2px 8px;font-size:18px}
+select,textarea{font:inherit;color:var(--t);background:var(--bg);border:1px solid var(--l);border-radius:10px;padding:9px 10px;width:100%}
+.it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--l)}.it:first-of-type{border-top:0}.it small{color:var(--m);display:block}
+.tm{font-size:56px;font-weight:700;text-align:center;margin:6px 0}
 .h{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--l);font-size:14px}
 .h:first-child{border-top:0}
-</style></head><body><div class="w"><h1>💚 Здоровье</h1>
+</style></head><body><div class="w"><h1>💚 Здоровье</h1><div class="tabs" id="tabs"><button data-p="d" class="on">Мои данные</button><button data-p="t">Тренировки</button><button data-p="s">Растяжки</button><button data-p="e">Упражнения</button></div><div class="p on" id="p-d">
 <div class="card"><h2>Вода сегодня</h2><div class="row"><div class="big" id="wv">0</div><div class="m">мл из <input id="wg" type="number" style="width:80px;display:inline-block"> мл</div></div>
 <div class="bar"><i id="wb"></i></div><div class="row"><button data-w="200">+200</button><button data-w="300">+300</button><button data-w="500">+500</button><button class="g" id="wr">Сброс</button></div></div>
 <div class="card"><h2>Вес и ИМТ</h2><div class="row"><div class="f"><label>Рост, см</label><input id="hh" type="number" inputmode="decimal"></div><div class="f"><label>Вес, кг</label><input id="ww" type="number" inputmode="decimal"></div><button id="ws">Записать</button></div>
 <p class="m" id="bmi" style="margin:10px 0 0"></p><div id="wl" style="margin-top:8px"></div></div>
 <div class="card"><h2>Сон</h2><div class="row"><div class="f"><label>Часов сегодня</label><input id="sh" type="number" step="0.5" inputmode="decimal"></div><button id="ss">Записать</button></div><div id="sl" style="margin-top:8px"></div></div>
+</div>
+<div class="p" id="p-t"><div class="card"><h2>Новая тренировка</h2><div class="row"><div class="f" style="flex:2"><label>Название</label><input id="tn" placeholder="Силовая, бег, зал…"></div><div class="f"><label>Минут</label><input id="tm" type="number" inputmode="numeric"></div></div><div class="f" style="margin-top:8px"><label>Заметка</label><input id="tt" placeholder="что делал, самочувствие"></div><div class="row" style="margin-top:10px"><button id="ta">Записать</button><span class="m" id="tstat"></span></div></div><div class="card"><h2>История</h2><div id="tl"></div></div></div>
+<div class="p" id="p-s"><div class="card"><h2>Комплекс</h2><select id="sr"></select><div class="tm" id="stm">—</div><div class="m" id="sname" style="text-align:center;min-height:21px"></div><div class="row" style="margin-top:10px;justify-content:center"><button id="sgo">▶ Старт</button><button class="g" id="sst">Стоп</button></div></div><div class="card"><h2>Упражнения комплекса</h2><div id="sl2"></div><div class="row" style="margin-top:10px"><input id="sn" placeholder="Своя растяжка" style="flex:2"><input id="ssec" type="number" placeholder="сек" style="flex:1"><button id="sad">+</button></div></div></div>
+<div class="p" id="p-e"><div class="card"><h2>Сегодня</h2><div id="el"></div></div><div class="card"><h2>Добавить упражнение</h2><div class="row"><input id="en" placeholder="Название" style="flex:2"><input id="es" type="number" placeholder="подх." style="flex:1"><input id="er" type="number" placeholder="повт." style="flex:1"><button id="ead">+</button></div></div></div>
 </div><script>
 const K='center.health.v1',td=()=>new Date().toISOString().slice(0,10);
 let D;try{D=JSON.parse(localStorage.getItem(K))||{}}catch(e){D={}}
@@ -38,4 +47,25 @@ $('wg').onchange=e=>{D.goal=+e.target.value||2000;save();r()};
 $('ws').onclick=()=>{const h=+$('hh').value,w=+$('ww').value;if(h)D.h=h;if(w){put(D.w,w);$('ww').value=''}save();r()};
 $('ss').onclick=()=>{const v=+$('sh').value;if(v){put(D.s,v);$('sh').value=''}save();r()};
 r();
+D.tr=D.tr||[];D.ex=D.ex||[['Приседания',3,15],['Отжимания',3,10],['Планка (сек)',3,40],['Выпады',3,12],['Скручивания',3,15],['Подтягивания',3,5],['Берпи',3,8]];D.exd=D.exd||{};
+D.st=D.st||{'Утренняя':[['Наклоны головы',20],['Круги плечами',20],['Кошка-корова',30],['Наклон вперёд',30],['Выпад-растяжка',30]],'Шея и плечи':[['Наклон шеи вправо',30],['Наклон шеи влево',30],['Плечо поперёк',30],['Руки за спиной',30]],'Спина':[['Поза ребёнка',40],['Скрутка лёжа',30],['Колени к груди',30],['Кобра',30]],'Ноги':[['Квадрицепс',30],['Задняя поверхность',30],['Бабочка',40],['Икры у стены',30]]};
+const E=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.p').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.p))});
+function r2(){const wk=D.tr.filter(x=>(Date.now()-new Date(x.d))<7*864e5);$('tstat').textContent='За 7 дней: '+wk.length+' · '+wk.reduce((a,x)=>a+(+x.m||0),0)+' мин';
+$('tl').innerHTML=D.tr.slice(0,30).map((x,i)=>`<div class="it"><div><b>${E(x.n)}</b> · ${x.m||0} мин<small>${fd(x.d)}${x.t?' — '+E(x.t):''}</small></div><button class="x" data-dt="${i}">×</button></div>`).join('')||'<div class="m">Пока пусто</div>';
+$('sr').innerHTML=Object.keys(D.st).map(k=>`<option>${E(k)}</option>`).join('');if(sel)$('sr').value=sel;sl();
+$('el').innerHTML=D.ex.map((x,i)=>{const n=(D.exd[td()]||{})[i]||0;return `<div class="it"><div><b>${E(x[0])}</b><small>${x[1]}×${x[2]} · сделано подходов: ${n}</small></div><div class="row"><button data-ep="${i}">+1</button><button class="x" data-ed="${i}">×</button></div></div>`}).join('')}
+let sel='';function sl(){sel=$('sr').value;$('sl2').innerHTML=(D.st[sel]||[]).map((x,i)=>`<div class="it"><div>${E(x[0])}<small>${x[1]} сек</small></div><button class="x" data-ds="${i}">×</button></div>`).join('')}
+$('sr').onchange=()=>{sl()};
+$('ta').onclick=()=>{const n=$('tn').value.trim();if(!n)return;D.tr.unshift({d:td(),n,m:+$('tm').value||0,t:$('tt').value.trim()});$('tn').value=$('tm').value=$('tt').value='';save();r2()};
+$('tl').onclick=e=>{const i=e.target.dataset.dt;if(i!=null){D.tr.splice(+i,1);save();r2()}};
+$('sad').onclick=()=>{const n=$('sn').value.trim();if(!n)return;D.st[sel].push([n,+$('ssec').value||30]);$('sn').value=$('ssec').value='';save();sl()};
+$('sl2').onclick=e=>{const i=e.target.dataset.ds;if(i!=null){D.st[sel].splice(+i,1);save();sl()}};
+$('ead').onclick=()=>{const n=$('en').value.trim();if(!n)return;D.ex.push([n,+$('es').value||3,+$('er').value||10]);$('en').value=$('es').value=$('er').value='';save();r2()};
+$('el').onclick=e=>{const a=e.target.dataset;if(a.ep!=null){const t=td();D.exd[t]=D.exd[t]||{};D.exd[t][a.ep]=(D.exd[t][a.ep]||0)+1;save();r2()}if(a.ed!=null){D.ex.splice(+a.ed,1);D.exd={};save();r2()}};
+let tmr=null;function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator();o.connect(c.destination);o.frequency.value=880;o.start();o.stop(c.currentTime+.25)}catch(e){}}
+function stop(){clearInterval(tmr);tmr=null;$('stm').textContent='—';$('sname').textContent=''}
+$('sst').onclick=stop;
+$('sgo').onclick=()=>{stop();const L=D.st[sel]||[];let i=0,t=0;const run=()=>{if(t<=0){i++;if(i>L.length){stop();$('sname').textContent='Готово 👍';return}t=L[i-1][1]+0;$('sname').textContent=L[i-1][0]+' ('+i+'/'+L.length+')';beep()}$('stm').textContent=t;t--};if(!L.length)return;tmr=setInterval(run,1000);t=0;i=0;run()};
+r2();
 </script></body></html>
