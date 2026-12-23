@@ -1,0 +1,151 @@
+// Синхронизация общего учёта и сканер чека (используют S, ui, render из index.html)
+let BE=null,USER=null,unsub=[],READY=false,INVITES=[];
+const metaOf=()=>{const f=S.fin;return{set:{cur:f.set.cur,sd:f.set.sd},groups:f.groups,accounts:f.accounts,cats:f.cats,budgets:f.budgets,rec:f.rec,bm:f.bm}};
+const J=o=>JSON.stringify(o,o&&typeof o==='object'&&!Array.isArray(o)?Object.keys(o).sort():undefined);
+function stable(v){if(Array.isArray(v))return'['+v.map(stable).join()+']';if(v&&typeof v==='object')return'{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>k+':'+stable(v[k])).join()+'}';return JSON.stringify(v)}
+let SEEN=null,SEENM=null;
+function snapLocal(){SEEN=new Map(S.fin.tx.map(t=>[t.id,stable(t)]));SEENM=stable(metaOf())}
+// Отмечает автора и время, копит несинхронизированное
+function track(){if(!SEEN)return;const now=Date.now(),ids=new Set();S.dirty=S.dirty||{};
+  for(const t of S.fin.tx){ids.add(t.id);const prev=SEEN.get(t.id);if(prev===stable(t))continue;
+    if(prev===undefined){t.created=now;t.by=USER?.email||'';t.byName=USER?.name||''}else{t.edited=now;t.editedBy=USER?.name||''}S.dirty[t.id]=1}
+  for(const id of SEEN.keys())if(!ids.has(id))S.dirty[id]=0;
+  if(stable(metaOf())!==SEENM)S.dirtyMeta=1;snapLocal()}
+function fail(e){console.error(e);toast(e?.code==='permission-denied'?'Нет доступа к общему учёту':'Не удалось синхронизировать')}
+function flush(){if(!BE||!USER||!S.book||!READY)return;
+  for(const[id,v]of Object.entries(S.dirty||{})){const t=v&&S.fin.tx.find(x=>x.id===id);
+    if(t&&!t.by){t.by=USER.email;t.byName=USER.name}
+    (t?BE.setTx(S.book,JSON.parse(JSON.stringify(t))):BE.delTx(S.book,id)).catch(fail);delete S.dirty[id]}
+  if(S.dirtyMeta){BE.updateBook(S.book,{meta:JSON.stringify(metaOf()),updated:Date.now()}).catch(fail);S.dirtyMeta=0}
+  snapLocal();persist()}
+let BOOK=null;
+function stopBook(){unsub.forEach(u=>u&&u());unsub=[];READY=false;BOOK=null}
+function watch(){stopBook();if(!S.book||!USER)return;
+  let gotB=false,gotT=false;const ready=()=>{if(gotB&&gotT&&!READY){READY=true;flush()}};
+  unsub.push(BE.watchBook(S.book,b=>{BOOK=b;if(b.meta&&!S.dirtyMeta){const m=JSON.parse(b.meta);Object.assign(S.fin,m,{set:{...S.fin.set,...m.set}})}gotB=true;snapLocal();persist();ready();redraw()},fail));
+  unsub.push(BE.watchTx(S.book,list=>{const map=new Map(list.map(t=>[t.id,t]));
+    for(const[id,v]of Object.entries(S.dirty||{})){const l=S.fin.tx.find(t=>t.id===id);if(v&&l)map.set(id,l);else map.delete(id)}
+    S.fin.tx=[...map.values()];gotT=true;snapLocal();persist();ready();processRecurring();redraw()},fail))}
+function redraw(){render();if(sheetFn===shareHTML)refreshSheet()}
+window.startSync=b=>{BE=b;if(!BE)return;snapLocal();BE.onUser(async u=>{USER=u;stopBook();INVITES=[];if(u){
+      try{const L=await BE.findBooks(u.email);if(S.book&&!L.some(x=>x.id===S.book))S.book=null;INVITES=L.filter(x=>x.id!==S.book)}catch(e){fail(e)}
+      if(S.book)watch();else if(INVITES.length&&!S.fin.tx.length)joinBook(INVITES[0].id)}redraw()})};
+function joinBook(id){if(S.fin.tx.length){try{localStorage.setItem(LS+'.before-join',JSON.stringify(S))}catch(e){}}
+  S.book=id;S.fin.tx=[];S.fin.rec=[];S.dirty={};S.dirtyMeta=0;snapLocal();persist();INVITES=[];watch();toast('Подключено к общему учёту')}
+async function createBook(){const id=uid()+uid();track();
+  await BE.createBook(id,{owner:USER.email,members:[USER.email],names:{[USER.email]:USER.name},meta:JSON.stringify(metaOf()),updated:Date.now()});
+  S.book=id;S.dirtyMeta=0;S.dirty={};for(const t of S.fin.tx){t.by=t.by||USER.email;t.byName=t.byName||USER.name;t.created=t.created||Date.now();S.dirty[t.id]=1}snapLocal();persist();watch()}
+
+// ---------- экран «Общий доступ» ----------
+function shareHTML(){let h=head('Общий доступ');
+  if(!BE)return h+`<p class="pad mut">Облако ещё не подключено. Пока записи хранятся только на этом устройстве.</p>`;
+  if(!USER)return h+`<p class="pad mut">Войди через Google, чтобы вести учёт вдвоём.</p><div class=btns><button class="btn pri" data-a=gIn>Войти через Google</button></div>`;
+  h+=`<div class="card pad"><b>${esc(USER.name)}</b><div class="mut sm">${esc(USER.email)}</div></div>`;
+  for(const b of INVITES)h+=`<div class="card pad"><div class=sm>Тебя пригласил(а) ${esc(b.owner)}</div><div class=btns><button class="btn pri" data-a=join data-v="${b.id}">Подключиться к общему учёту</button></div>${S.fin.tx.length?'<p class="mut xs">Твои прежние записи сохранятся отдельной копией на этом устройстве.</p>':''}</div>`;
+  if(!S.book)h+=`<div class=btns><button class="btn pri" data-a=mkBook>Создать общий учёт</button></div>`;
+  else if(BOOK){const own=BOOK.owner===USER.email;
+    h+=`<div class=sech>Участники</div><div class=card>${BOOK.members.map(m=>`<div class=srow>${icon('people')}<span class=ell>${esc(BOOK.names?.[m]||m)}${m===BOOK.owner?' <span class="mut xs">владелец</span>':''}</span><span class=sp></span>${own&&m!==USER.email?`<button class="ib dng" data-a=kick data-v="${esc(m)}" aria-label="Убрать">${icon('trash')}</button>`:''}</div>`).join('')}</div>`;
+    if(own)h+=`<div class=fld><label>Почта Google того, кого добавить</label><input id=invMail type=email autocomplete=email placeholder="name@gmail.com"></div><div class=btns><button class="btn pri" data-a=invite>Добавить</button></div><p class="mut xs">Этот человек открывает приложение, заходит в «Общий доступ» и входит под этой почтой.</p>`}
+  else h+=`<p class="pad mut">Загружаю…</p>`;
+  return h+`<div class=btns><button class=btn data-a=gOut>Выйти</button></div>`}
+
+// ---------- Gemini: свой ключ или встроенный через Firebase ----------
+const KEY='center.fin.gemini';
+const gkey=()=>{try{return localStorage.getItem(KEY)||''}catch(e){return''}};
+const aiReady=()=>!!(gkey()||(BE&&USER));
+async function askAI(parts,schema){
+  const k=gkey();if(!k)return BE.ai(parts,schema);let last;
+  for(const model of ['gemini-3.8-flash','gemini-3.5-flash-lite']){try{
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':k},
+      body:JSON.stringify({contents:[{parts:parts.map(p=>typeof p==='string'?{text:p}:p)}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema}})});
+    if(!r.ok)throw Object.assign(new Error('Gemini '+r.status),{status:r.status});
+    const j=await r.json();return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''))}catch(e){last=e}}
+  throw last}
+const aiError=e=>[400,401,403].includes(e?.status)?'Ключ Gemini не принят. Проверь его в «Ещё → Помощник Gemini».':e?.status===429?'Лимит Gemini на сейчас исчерпан, попробуй позже.':'Gemini не ответил. Проверь интернет и попробуй ещё раз.';
+const needAI=()=>{toast('Войди через Google или добавь ключ Gemini');openSheet(keyHTML)};
+function keyHTML(){return head('Помощник Gemini')+`<div class="card pad"><p class=sm>${gkey()?'Свой ключ добавлен и хранится только на этом телефоне.':BE&&USER?'Помощник уже работает через вход Google. Свой ключ не обязателен.':'Добавь свой ключ или войди через Google в «Общем доступе».'}</p></div>
+  <div class=fld><label>Свой ключ Gemini API (из Google AI Studio)</label><input id=gk type=password autocomplete=off placeholder="${gkey()?'Ключ сохранён, вставь новый для замены':'Вставь ключ'}"></div>
+  <div class=btns><button class="btn pri" data-a=keySave>Сохранить</button>${gkey()?'<button class="btn dng" data-a=keyDel>Удалить ключ</button>':''}</div>`}
+
+// ---------- голос и текст: записи добавляются сами ----------
+let VC=null,REC=null;
+const VSCHEMA={type:'object',properties:{records:{type:'array',items:{type:'object',properties:{type:{type:'string',enum:['exp','inc','tr']},sum:{type:'number'},account:{type:'string'},to:{type:'string'},cat:{type:'string'},sub:{type:'string'},note:{type:'string'},date:{type:'string'}},required:['type','sum','account','to','cat','sub','note','date']}}},required:['records']};
+function voiceHTML(){const h=head('Скажи или напиши');
+  if(VC.done)return h+`<p class="mut sm">Добавлено: ${VC.done.length}</p>${txGroups(VC.done.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean))}<div class=btns><button class="btn pri" data-a=close>Готово</button><button class=btn data-a=voiceMore>Ещё</button><button class="btn dng" data-a=voiceUndo>Отменить</button></div>`;
+  return h+`<div class=center><button class="mic ${VC.on?'on':''}" data-a=mic aria-label="Говорить">${icon('mic','big')}</button><p class="mut sm">${VC.busy?'Разбираю…':VC.on?'Слушаю…':'Например: «купил хлеб за 20 и заправился на 500 картой»'}</p></div>
+  <textarea id=vtext rows=3 placeholder="Или напиши здесь">${esc(VC.text)}</textarea>${VC.err?`<p class="exp sm">${esc(VC.err)}</p>`:''}<div class=btns><button class="btn pri" data-a=voiceSend ${VC.busy?'disabled':''}>Добавить</button></div>`}
+const voiceShow=()=>{if(sheetFn===voiceHTML)refreshSheet()};
+function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){VC.err='Здесь нет распознавания речи. Нажми микрофон на клавиатуре в поле ниже.';return voiceShow()}
+  if(REC){REC.stop();return}
+  const me=VC;REC=new R();REC.lang='ru-RU';REC.interimResults=true;REC.continuous=false;
+  REC.onresult=e=>{me.text=[...e.results].map(r=>r[0].transcript).join(' ');const t=$('#vtext');if(t&&VC===me)t.value=me.text};
+  REC.onerror=e=>{me.failed=true;me.err=e.error==='not-allowed'?'Разреши приложению доступ к микрофону.':'Не расслышал, попробуй ещё раз.'};
+  REC.onend=()=>{REC=null;me.on=false;if(VC!==me||sheetFn!==voiceHTML)return;if(me.text.trim()&&!me.failed)voiceSend();else voiceShow()};
+  me.on=true;me.err='';me.failed=false;me.text='';voiceShow();REC.start()}
+async function voiceSend(){const me=VC,t=$('#vtext');if(t)me.text=t.value;if(REC){REC.onresult=REC.onerror=REC.onend=null;REC.abort();REC=null;me.on=false}if(!me.text.trim()||me.busy)return;
+  if(!aiReady())return needAI();me.busy=true;me.err='';voiceShow();
+  try{const f=S.fin,list=type=>f.cats[type].map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
+    const def=accById(f.set.lastAcc)||f.accounts.find(a=>!a.hidden);
+    const r=await askAI([`Ты ведёшь домашнюю бухгалтерию. Сейчас ${dt(new Date())} (${WDF[new Date().getDay()]}), валюта ${f.set.cur}. Разбери фразу на записи: exp расход, inc доход, tr перевод между счетами. Счета: ${f.accounts.filter(a=>!a.hidden).map(a=>a.name).join('; ')}. Если счёт не назван, бери "${def?.name}". Для tr укажи to (куда), иначе пусто. Категории расходов: ${list('exp')}. Категории доходов: ${list('inc')}. cat и sub строго из списков (sub пустая, если не подходит; для tr обе пустые). note — коротко что это. date в формате YYYY-MM-DDTHH:MM. Ничего не выдумывай: без суммы запись не создавай. Фраза: «${me.text.trim()}»`],VSCHEMA);
+    if(VC!==me||sheetFn!==voiceHTML)return;
+    const norm=s=>String(s||'').trim().toLowerCase(),acc=n=>f.accounts.find(a=>norm(a.name)===norm(n)),done=[];
+    for(const x of r.records||[]){const sum=Math.round((+x.sum||0)*100)/100;if(!(sum>0))continue;const type=['exp','inc','tr'].includes(x.type)?x.type:'exp';
+      const from=acc(x.account)||def;if(!from)continue;let c=null,to=null;
+      if(type==='tr'){to=acc(x.to);if(!to||to.id===from.id)continue}else c=f.cats[type].find(c=>norm(c.name)===norm(x.cat))||f.cats[type].find(c=>c.name==='Другое')||f.cats[type][0];
+      const id=uid();f.tx.push({id,type,date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x.date)?x.date.slice(0,16):dt(new Date()),acc:from.id,to:to?.id||null,cat:c?.id||null,sub:c?.subs.find(s=>norm(s.name)===norm(x.sub))?.id||null,amt:sum,note:String(x.note||'').trim(),desc:me.text.trim()});done.push(id)}
+    me.busy=false;if(done.length){me.done=done;save();render()}else me.err='Не нашёл суммы или счёт. Скажи, что и за сколько.';
+  }catch(e){console.error(e);me.busy=false;me.err=aiError(e)}
+  if(VC===me)voiceShow()}
+
+// ---------- сканер чека ----------
+let SC=null;
+function shrink(file){return new Promise((ok,no)=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,1800/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};img.onerror=no;img.src=url})}
+const SCHEMA={type:'object',properties:{store:{type:'string'},date:{type:'string'},total:{type:'number'},items:{type:'array',items:{type:'object',properties:{name:{type:'string'},sum:{type:'number'},cat:{type:'string'},sub:{type:'string'}},required:['name','sum','cat','sub']}}},required:['store','date','total','items']};
+async function scanFile(file){
+  if(!aiReady())return needAI();
+  SC={busy:true};openSheet(scanHTML);
+  try{const cats=S.fin.cats.exp.map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
+    const r=await askAI([`Это фото кассового чека (Молдова; язык румынский или русский). Извлеки название магазина, дату и время в формате YYYY-MM-DDTHH:MM (пустая строка, если не видно), итоговую сумму и все позиции с ценой с учётом скидок. Каждой позиции подбери категорию cat и подкатегорию sub (пустая строка, если не подходит) строго из списка: ${cats}. Названия позиций оставь как в чеке. Ничего не выдумывай: если это не чек, верни пустой список items.`,{inlineData:{mimeType:'image/jpeg',data:await shrink(file)}}],SCHEMA);
+    if(!r.items?.length){SC={err:'На фото не найдено позиций чека. Сними ближе и ровнее.'};return refreshSheet()}
+    const norm=s=>String(s||'').trim().toLowerCase();
+    SC={store:r.store||'',date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(r.date)?r.date.slice(0,16):dt(new Date()),total:+r.total||0,acc:accById(S.fin.set.lastAcc)?S.fin.set.lastAcc:S.fin.accounts[0]?.id,
+      items:r.items.map(i=>{const c=S.fin.cats.exp.find(c=>norm(c.name)===norm(i.cat))||S.fin.cats.exp.find(c=>c.name==='Другое')||S.fin.cats.exp[0];return{name:i.name,sum:Math.round((+i.sum||0)*100)/100,cat:c.id,sub:c.subs.find(s=>norm(s.name)===norm(i.sub))?.id||''}})};
+  }catch(e){console.error(e);SC={err:aiError(e)}}
+  refreshSheet()}
+const scanSum=()=>Math.round(SC.items.reduce((s,i)=>s+i.sum,0)*100)/100;
+// Суммы по категориям; расхождение с итогом чека раскладывается пропорционально
+function scanGroups(){const g=new Map();for(const i of SC.items){const k=i.cat+'|'+i.sub;if(!g.has(k))g.set(k,{cat:i.cat,sub:i.sub,amt:0,list:[]});const x=g.get(k);x.amt+=i.sum;x.list.push(i.name+' — '+NF.format(i.sum))}
+  const L=[...g.values()].filter(x=>x.amt>0),sum=L.reduce((s,x)=>s+x.amt,0),target=SC.total>0?SC.total:sum;let left=Math.round(target*100);
+  L.forEach((x,n)=>{const c=n===L.length-1?left:Math.round(x.amt/sum*target*100);left-=c;x.amt=c/100});return L}
+function scanHTML(){const h=head('Чек');if(SC.busy)return h+`<div class=empty>${icon('camera','big')}<p>Читаю чек…</p></div>`;if(SC.err)return h+`<p class="pad mut">${SC.err}</p><div class=btns><button class="btn pri" data-a=scan>Снять ещё раз</button></div>`;
+  const diff=Math.round((SC.total-scanSum())*100)/100;
+  return h+`<div class=fld><label>Магазин</label><input data-sc=store value="${esc(SC.store)}"></div><div class=fld><label>Дата и время</label><input type=datetime-local data-sc=date value="${esc(SC.date)}"></div>
+  <div class=fld><label>Итог по чеку</label><input data-sc=total inputmode=decimal value="${SC.total}"></div><div class=fld><label>Счёт</label><select data-sc=acc>${S.fin.accounts.filter(a=>!a.hidden).map(a=>`<option value="${a.id}" ${a.id===SC.acc?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>
+  <div class=sech>Позиции (${SC.items.length})</div>${SC.items.map((i,n)=>`<div class="card pad"><div class=row2><span>${esc(i.name)}</span><input class=scsum data-si=${n} inputmode=decimal value="${i.sum}"></div><select data-sk=${n}>${S.fin.cats.exp.map(c=>`<option value="${c.id}|" ${i.cat===c.id&&!i.sub?'selected':''}>${esc(c.name)}</option>`+c.subs.map(s=>`<option value="${c.id}|${s.id}" ${i.cat===c.id&&i.sub===s.id?'selected':''}>${esc(c.name)} → ${esc(s.name)}</option>`).join('')).join('')}</select></div>`).join('')}
+  ${SC.total&&Math.abs(diff)>=.01?`<p class="exp sm">Позиции расходятся с итогом на ${money(diff)}. Разница распределится по категориям.</p>`:''}
+  <div class=sech>Будет записано</div><div class=card>${scanGroups().map(g=>{const c=catById('exp',g.cat);return`<div class=srow>${icon(c.emoji)}<span>${esc(c.name)}</span><span class=sp></span><b class=exp>${money(g.amt)}</b></div>`}).join('')}</div>
+  <div class=btns><button class="btn pri" data-a=scanSave>Сохранить</button></div>`}
+function scanSave(){if(!SC.acc)return toast('Выбери счёт');const L=scanGroups();if(!L.length)return toast('Нет сумм');
+  for(const g of L)S.fin.tx.push({id:uid(),type:'exp',date:SC.date,acc:SC.acc,to:null,cat:g.cat,sub:g.sub||null,amt:g.amt,note:SC.store.trim(),desc:g.list.join('\n')});
+  S.fin.set.lastAcc=SC.acc;const d=parseD(SC.date);ui.fin.tab='tx';ui.fin.sub='daily';ui.fin.m=d.getMonth();ui.fin.y=d.getFullYear();save();closeSheet();toast('Чек разнесён по категориям')}
+document.addEventListener('change',e=>{const el=e.target,d=el.dataset;
+  if(el.id==='scanf'){const f=el.files[0];el.value='';if(f)scanFile(f);return}
+  if(!SC||!SC.items)return;
+  if(d.sc){SC[d.sc]=d.sc==='total'?(calc(el.value)||0):el.value;refreshSheet()}
+  if(d.si!==undefined){SC.items[d.si].sum=calc(el.value)||0;refreshSheet()}
+  if(d.sk!==undefined){const[c,s]=el.value.split('|');Object.assign(SC.items[d.sk],{cat:c,sub:s});refreshSheet()}});
+Object.assign(ACT,{
+  share:()=>openSheet(shareHTML),
+  gIn:()=>BE.signIn().catch(fail),gOut:async()=>{await BE.signOut();refreshSheet()},
+  mkBook:()=>createBook().then(()=>refreshSheet()).catch(fail),
+  join:v=>{joinBook(v);refreshSheet()},
+  invite:()=>{const m=$('#invMail').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(m))return toast('Введи почту');if(BOOK.members.includes(m))return toast('Уже добавлен');BE.updateBook(S.book,{members:[...BOOK.members,m]}).then(()=>toast('Добавлено')).catch(fail)},
+  kick:(v,el)=>{if(!armed(el))return;BE.updateBook(S.book,{members:BOOK.members.filter(m=>m!==v)}).catch(fail)},
+  scan:()=>$('#scanf').click(),scanSave,
+  voice:()=>{VC={text:'',on:false};openSheet(voiceHTML);listen()},mic:listen,voiceSend,
+  voiceMore:()=>{VC={text:'',on:false};refreshSheet();listen()},
+  voiceUndo:()=>{S.fin.tx=S.fin.tx.filter(t=>!VC.done.includes(t.id));save();closeSheet();toast('Отменено')},
+  aiKey:()=>openSheet(keyHTML),
+  keySave:()=>{const v=$('#gk').value.trim();if(!v)return toast('Вставь ключ');try{localStorage.setItem(KEY,v)}catch(e){return toast('Не удалось сохранить')}refreshSheet();toast('Ключ сохранён')},
+  keyDel:(v,el)=>{if(!armed(el))return;localStorage.removeItem(KEY);refreshSheet()},
+});
