@@ -97,12 +97,13 @@ async function parseRecords(said,audio){
   const f=S.fin,list=type=>f.cats[type].map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
     const def=accById(f.set.lastAcc)||f.accounts.find(a=>!a.hidden);
     const r=await askAI([`Ты ведёшь домашнюю бухгалтерию. Сейчас ${dt(new Date())} (${WDF[new Date().getDay()]}), валюта ${f.set.cur}. Разбери фразу на записи: exp расход, inc доход, tr перевод между счетами. Счета: ${f.accounts.filter(a=>!a.hidden).map(a=>a.name).join('; ')}. Если счёт не назван, бери "${def?.name}". Для tr укажи to (куда), иначе пусто. Категории расходов: ${list('exp')}. Категории доходов: ${list('inc')}. cat и sub строго из списков (sub пустая, если не подходит; для tr обе пустые). note — коротко что это. date в формате YYYY-MM-DDTHH:MM. Ничего не выдумывай: без суммы запись не создавай. В heard напиши дословно, что сказано или написано. ${audio?'Фраза в аудиозаписи (говорят по-русски, возможны румынские названия).':'Фраза: «'+said+'»'}`,...(audio?[{inlineData:{mimeType:'audio/wav',data:audio}}]:[])],VSCHEMA);
-    const norm=s=>String(s||'').trim().toLowerCase(),acc=n=>f.accounts.find(a=>norm(a.name)===norm(n)),done=[];
-    for(const x of r.records||[]){const sum=Math.round((+x.sum||0)*100)/100;if(!(sum>0))continue;const type=['exp','inc','tr'].includes(x.type)?x.type:'exp';
+    return{done:addRecords(r.records,said||r.heard,def),heard:String(r.heard||'').trim()}}
+function addRecords(records,said,def){const f=S.fin,norm=s=>String(s||'').trim().toLowerCase(),acc=n=>f.accounts.find(a=>norm(a.name)===norm(n)),done=[];
+    for(const x of records||[]){const sum=Math.round((+x.sum||0)*100)/100;if(!(sum>0))continue;const type=['exp','inc','tr'].includes(x.type)?x.type:'exp';
       const from=acc(x.account)||def;if(!from)continue;let c=null,to=null;
       if(type==='tr'){to=acc(x.to);if(!to||to.id===from.id)continue}else c=f.cats[type].find(c=>norm(c.name)===norm(x.cat))||f.cats[type].find(c=>c.name==='Другое')||f.cats[type][0];
-      const id=uid();f.tx.push({id,type,date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x.date)?x.date.slice(0,16):dt(new Date()),acc:from.id,to:to?.id||null,cat:c?.id||null,sub:c?.subs.find(s=>norm(s.name)===norm(x.sub))?.id||null,amt:sum,note:String(x.note||'').trim(),desc:String(said||r.heard||'').trim()});done.push(id)}
-    return{done,heard:String(r.heard||'').trim()}}
+      const id=uid();f.tx.push({id,type,date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x.date)?x.date.slice(0,16):dt(new Date()),acc:from.id,to:to?.id||null,cat:c?.id||null,sub:c?.subs.find(s=>norm(s.name)===norm(x.sub))?.id||null,amt:sum,note:String(x.note||'').trim(),desc:String(said||'').trim()});done.push(id)}
+    return done}
 
 const DKEY='center.fin.draft';
 let DR={text:'',queue:[],ids:[]},REC=null,DBUSY=false,DERR='',DSTART=false;
@@ -135,42 +136,73 @@ function dSend(all){const t=$('#draft');if(t)DR.text=t.value;const cut=all?DR.te
   DR.queue.push(part);DR.text=DR.text.slice(cut);dsave();dshow();pump()}
 document.addEventListener('input',e=>{if(e.target.id!=='draft')return;DR.text=e.target.value;DERR='';dsave();
   if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')dSend(false)});
-// боковая кнопка ИИ: говоришь, пауза сама останавливает запись, Gemini всё добавляет
-let AI={state:'idle',heard:'',err:'',ids:[]};
-function aiHTML(){const s=AI.state,L=AI.ids.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean);
-  return head('ИИ')+`<div class=aip>
-  <button class="aiorb ${s}" data-a=aiTap ${s==='busy'?'disabled':''} aria-label="${s==='rec'?'Готово':'Говорить'}">${icon(s==='rec'?'mic':'spark')}</button>
-  <p class="aist ${AI.err?'err':''}">${esc(s==='rec'?'Слушаю. Замолчи на пару секунд, и я всё добавлю.':s==='busy'?'Разбираю…':AI.err||(L.length?'Добавлено: '+L.length:'Нажми и говори'))}</p>
-  ${AI.heard?`<p class="mut sm">Услышал: «${esc(AI.heard)}»</p>`:''}</div>
-  ${L.length?txGroups(L)+`<div class=btns><button class="btn dng" data-a=aiUndo>Отменить</button><button class="btn pri" data-a=close>Готово</button></div>`:''}`}
-const aiShow=()=>{if(sheetFn===aiHTML)refreshSheet()};
+// разговор с помощником: отвечает, переспрашивает, записывает и считает
+const CSCHEMA={type:'object',properties:{heard:{type:'string'},reply:{type:'string'},records:VSCHEMA.properties.records,remove:{type:'array',items:{type:'string'}}},required:['heard','reply','records','remove']};
+let CH={msgs:[],busy:false,rec:false,text:'',mute:false};
+try{CH.mute=localStorage.getItem('center.fin.mute')==='1'}catch(e){}
+const bubble=m=>{const L=(m.ids||[]).map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean);
+  return`<div class="msg ${m.me?'me':''} ${m.err?'err':''}">${esc(m.t)}</div>${L.length||m.removed?.length?`<div class=madd>${L.map(t=>txRow(t)).join('')}<button class=dclear data-a=aiUndo data-v="${CH.msgs.indexOf(m)}">${m.removed?.length?'Вернуть как было':'Отменить запись'}</button></div>`:''}`};
+function aiHTML(){return head('Помощник',`<button class=ib data-a=aiMute aria-label="Голос ответа">${CH.mute?'🔇':'🔊'}</button>`)+
+  `<div class=chat>${CH.msgs.length?CH.msgs.map(bubble).join(''):'<div class=msg>Привет! Говори или пиши как обычно. Например: «купил хлеб за двадцать» или «сколько я потратил в этом месяце?»</div>'}
+  ${CH.rec?'<p class=chst>Слушаю… замолчи на пару секунд</p>':CH.busy?'<p class=chst>Думаю…</p>':''}</div>
+  <div class=cbar><input id=chin autocomplete=off enterkeyhint=send placeholder="Напиши сообщение" value="${esc(CH.text)}"><button class=dbtn data-a=aiSend aria-label="Отправить">➤</button><button class="dbtn mic2 ${CH.rec?'on':''}" data-a=aiTap aria-label="Говорить">${icon('mic')}</button></div>`}
+const aiShow=()=>{if(sheetFn!==aiHTML)return;const had=document.activeElement?.id==='chin';refreshSheet();const i=$('#chin');if(!i)return;if(had)i.focus();i.scrollIntoView({block:'end'})};
+function speak(t){if(CH.mute||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ru-RU';speechSynthesis.speak(u)}
+function chatContext(){const f=S.fin,B=balances(),list=type=>f.cats[type].map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
+  const name=t=>t.type==='tr'?'перевод→'+accName(t.to):(catById(t.type,t.cat)?.name||'');
+  const sums={};for(const t of f.tx)if(t.type!=='tr'){const k=t.date.slice(0,7)+' '+(t.type==='inc'?'доход':'расход')+' '+name(t);sums[k]=(sums[k]||0)+t.amt}
+  return`Счета и остатки: ${f.accounts.filter(a=>!a.hidden).map(a=>a.name+' = '+(B[a.id]||0).toFixed(2)).join('; ')}.
+Категории расходов: ${list('exp')}. Категории доходов: ${list('inc')}.
+Суммы по месяцам и категориям:\n${Object.entries(sums).sort().reverse().slice(0,150).map(([k,v])=>k+' '+v.toFixed(2)).join('\n')||'пусто'}
+Последние записи (id|дата|тип|сумма|счёт|категория|заметка):\n${[...f.tx].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,150).map(t=>[t.id,t.date,t.type,t.amt,accName(t.acc),name(t),t.note||''].join('|')).join('\n')||'пусто'}`}
+async function chatSend(text,audio){
+  if(CH.busy)return;CH.busy=true;
+  const hist=CH.msgs.filter(m=>!m.err).slice(-12).map(m=>(m.me?'Пользователь: ':'Ты: ')+m.t).join('\n');
+  const mine={me:true,t:text||'🎤 …'};CH.msgs.push(mine);aiShow();
+  try{const f=S.fin,def=accById(f.set.lastAcc)||f.accounts.find(a=>!a.hidden);
+    const r=await askAI([`Ты доброжелательный помощник в приложении домашних финансов. Разговаривай по-русски, просто и коротко, как живой человек (1–3 предложения, без разметки). Сейчас ${dt(new Date())} (${WDF[new Date().getDay()]}), валюта ${f.set.cur}.
+Ты умеешь: записывать расходы, доходы и переводы (records), отвечать на вопросы о деньгах по данным ниже, удалять записи, которые пользователь прямо просит удалить (их id в remove). Изменить запись = удалить и создать заново.
+Правила: человек говорит свободно, с оговорками и ошибками распознавания; пойми смысл. Если не хватает суммы или непонятно, что он хочет, не угадывай, а переспроси в reply. Числа и остатки бери только из данных. Если счёт не назван, бери "${def?.name}". cat и sub строго из списков (для tr пустые). date в формате YYYY-MM-DDTHH:MM. records и remove пустые, если человек просто спрашивает или разговаривает. В reply скажи, что именно записал или удалил.
+${chatContext()}
+Разговор до этого:\n${hist||'нет'}
+${audio?'Новое сообщение пользователя в аудиозаписи. В heard напиши его дословно.':'Новое сообщение пользователя: «'+text+'». В heard повтори его.'}`,...(audio?[{inlineData:{mimeType:'audio/wav',data:audio}}]:[])],CSCHEMA);
+    if(audio)mine.t=String(r.heard||'').trim()||'🎤 (не расслышал)';
+    const gone=(r.remove||[]).filter(id=>f.tx.some(t=>t.id===id));
+    const removed=f.tx.filter(t=>gone.includes(t.id));f.tx=f.tx.filter(t=>!gone.includes(t.id));
+    const ids=addRecords(r.records,mine.t,def);
+    const reply=String(r.reply||'').trim()||(ids.length?'Записал.':'Не понял, скажи ещё раз другими словами.');
+    CH.msgs.push({t:reply,ids,removed});
+    if(ids.length||removed.length){DR.ids=[...ids,...DR.ids].slice(0,30);dsave();save();render()}
+    speak(reply)}
+  catch(e){console.error(e);if(audio)mine.t='🎤 голосовое';CH.msgs.push({t:aiError(e),err:true})}
+  CH.busy=false;aiShow()}
+function aiSendText(){const t=(CH.text||'').trim();if(!t)return;if(!aiReady())return needAI();if(REC){REC.drop=true;REC.stop()}if(CH.busy)return;CH.text='';chatSend(t,null)}
+document.addEventListener('input',e=>{if(e.target.id!=='chin')return;CH.text=e.target.value;if(REC){REC.drop=true;REC.stop()}});
+document.addEventListener('keydown',e=>{if(e.target.id==='chin'&&e.key==='Enter'){e.preventDefault();aiSendText()}});
 async function aiTap(){if(REC){REC.stop();return}
-  if(AI.state==='busy'||DSTART)return;if(!aiReady())return needAI();
-  AI={state:'idle',heard:'',err:'',ids:[]};openSheet(aiHTML);
-  const no=m=>{AI.state='idle';AI.err=m;aiShow()};
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return no('Здесь нельзя записать голос. Напиши в «Черновике».');
+  if(DSTART)return;if(!aiReady())return needAI();
+  if(sheetFn!==aiHTML)openSheet(aiHTML);aiShow();
+  if(CH.busy)return;window.speechSynthesis?.cancel();
+  const no=m=>{CH.msgs.push({t:m,err:true});aiShow()};
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return no('Здесь нельзя записать голос. Напиши мне текстом.');
   let stream;DSTART=true;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){console.error(e);return no('Нет доступа к микрофону. Разреши его для приложения и для Chrome.')}finally{DSTART=false}
   const off=()=>stream.getTracks().forEach(t=>t.stop());
   if(sheetFn!==aiHTML)return off();
-  const chunks=[],r=new MediaRecorder(stream),t0=Date.now();REC=r;AI.state='rec';
+  const chunks=[],r=new MediaRecorder(stream),t0=Date.now();REC=r;CH.rec=true;
   // пауза после речи заканчивает запись
   let ctx,an,buf,floor=1,spoke=0,last=0;
   try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(stream).connect(an);buf=new Float32Array(an.fftSize)}catch(e){an=null}
   const watch=setInterval(()=>{if(r.state==='inactive')return;const now=Date.now();
     if(an&&ctx.state==='running'){an.getFloatTimeDomainData(buf);const v=Math.sqrt(buf.reduce((a,x)=>a+x*x,0)/buf.length);floor=Math.min(floor,Math.max(v,.002));
       if(v>Math.max(.015,Math.min(floor*3,.06))){spoke++;last=now}
-      const orb=$('.aiorb');if(orb)orb.style.transform=`scale(${1+Math.min(v*3,.25)})`;
-      if(spoke>2&&now-last>1800)return r.stop()}
+      const orb=$('.mic2');if(orb)orb.style.transform=`scale(${1+Math.min(v*3,.25)})`;
+      if(spoke>2&&now-last>1800)return r.stop();if(!spoke&&now-t0>8000){r.drop=true;return r.stop()}}
     if(sheetFn!==aiHTML||now-t0>60000)r.stop()},100);
   r.ondataavailable=e=>chunks.push(e.data);
-  r.onstop=async()=>{clearInterval(watch);off();ctx?.close().catch(()=>{});REC=null;
-    if(sheetFn!==aiHTML){AI.state='idle';return}
-    AI.state='busy';aiShow();
-    try{const x=await parseRecords('',await toWav(new Blob(chunks,{type:r.mimeType})));AI.heard=x.heard;AI.ids=x.done;
-      if(x.done.length){DR.ids=[...x.done,...DR.ids].slice(0,30);dsave();save();render();toast('Добавлено: '+x.done.length)}else AI.err='Не расслышал сумму. Нажми и скажи, что и за сколько.'}
-    catch(e){console.error(e);AI.err=aiError(e)}
-    AI.state='idle';aiShow()};
+  r.onstop=async()=>{clearInterval(watch);off();ctx?.close().catch(()=>{});REC=null;CH.rec=false;
+    if(r.drop||sheetFn!==aiHTML)return aiShow();
+    try{await chatSend('',await toWav(new Blob(chunks,{type:r.mimeType})))}catch(e){console.error(e);no('Не получилось обработать запись. Попробуй ещё раз.')}};
   r.start();aiShow()}
 
 // ---------- сканер чека ----------
@@ -218,7 +250,8 @@ Object.assign(ACT,{
   invite:()=>{addPerson().catch(fail)},
   kick:(v,el)=>{if(!armed(el))return;BE.updateBook(S.book,{members:BOOK.members.filter(m=>m!==v)}).catch(fail)},
   scan:()=>$('#scanf').click(),scanSave,
-  aiTap,aiUndo:()=>{const ids=new Set(AI.ids);S.fin.tx=S.fin.tx.filter(t=>!ids.has(t.id));DR.ids=DR.ids.filter(i=>!ids.has(i));AI.ids=[];AI.heard='';dsave();save();render();aiShow();toast('Отменено')},
+  aiTap,aiSend:aiSendText,aiMute:()=>{CH.mute=!CH.mute;window.speechSynthesis?.cancel();try{localStorage.setItem('center.fin.mute',CH.mute?'1':'0')}catch(e){}aiShow()},
+  aiUndo:v=>{const m=CH.msgs[+v];if(!m)return;const ids=new Set(m.ids);S.fin.tx=S.fin.tx.filter(t=>!ids.has(t.id));S.fin.tx.push(...(m.removed||[]));DR.ids=DR.ids.filter(i=>!ids.has(i));m.ids=[];m.removed=[];m.t+=' (отменено)';dsave();save();render();aiShow();toast('Отменено')},
   dGo:()=>dSend(true),dClear:()=>{DR.ids=[];dsave();dshow()},
   voice:()=>{ACT.nav('draft')},
   aiKey:()=>openSheet(keyHTML),

@@ -145,6 +145,16 @@ input.big.inc{color:var(--inc)}input.big.exp{color:var(--exp)}
 .ic .if{fill:currentColor;fill-opacity:.22}.ic.big{width:56px;height:56px}
 #nav .ic{color:currentColor}.ib .ic{width:22px;height:22px}.mrow .ic{margin-right:2px}.ib.dng .ic{color:var(--exp)}
 #fab{display:flex;align-items:center;justify-content:center}
+.ltile,.bcard{display:inline-flex;width:34px;height:23px;flex:none;align-items:center;justify-content:center}
+.ltile svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bcard{position:relative;border-radius:4px}.bcard i{position:absolute;left:3px;top:3px;font:800 6px/1 sans-serif;font-style:normal;color:#fff}.bcard em{position:absolute;left:4px;bottom:4px;width:8px;height:6px;border-radius:1.5px;background:#d9b765}
+.sumbar i{font-style:normal}.sumbar .up{color:var(--inc)}.sumbar .dn{color:var(--exp)}.sumbar .eq{color:var(--mut)}
+.chat{display:flex;flex-direction:column;gap:8px;min-height:46vh;justify-content:flex-end;padding:6px 0}
+.msg{align-self:flex-start;max-width:85%;background:var(--card2);border-radius:16px 16px 16px 4px;padding:9px 13px;white-space:pre-wrap;word-break:break-word}
+.msg.me{align-self:flex-end;background:#4b45a8;border-radius:16px 16px 4px 16px}.msg.err{color:var(--exp)}
+.madd{background:var(--card);border-radius:14px;overflow:hidden}.madd .dclear{display:block;margin:0 0 0 auto;padding:8px 12px;font-size:13px}
+.chst{color:var(--mut);font-size:13px;text-align:center}
+.cbar{position:sticky;bottom:-22px;display:flex;gap:8px;align-items:center;background:#17171c;padding:8px 0 14px}.cbar input{flex:1;min-width:0;border-radius:23px}.cbar .dbtn{flex:none}
 #aib{position:fixed;right:max(16px,calc(50% - 264px));bottom:calc(142px + env(safe-area-inset-bottom));box-sizing:border-box;width:56px;height:56px;padding:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#8b7bff,#ff6b9d 55%,#ff9a5a);color:#fff;box-shadow:0 6px 18px rgba(139,123,255,.45);z-index:7}
 #aib .ic{width:28px;height:28px;color:#fff}
 @media (min-width:1024px){#aib{right:max(16px,calc(50% - 440px))}}
@@ -349,11 +359,19 @@ function finBudget(){const L=txIn(...rangeFor('M'),t=>t.type==='exp');const sp={
 function finNotes(){const f=ui.fin;const L=txIn(...rangeFor('M'),t=>t.type===f.stype);if(!L.length)return empty('Нет записей');const by={};L.forEach(t=>{const o=by[t.note||'']??={n:0,s:0};o.n++;o.s+=t.amt});
   return`<div class=card>${Object.entries(by).sort((x,y)=>y[1].s-x[1].s).map(([k,o])=>`<div class=srow ${k?`data-a=noteSearch data-v="${esc(k)}"`:''}><span class=ell>${k?esc(k):'<i class=mut>Без заметки</i>'}</span><span class="mut sm">×${o.n}</span><span class=sp></span><b class=${f.stype}>${money(o.s)}</b></div>`).join('')}</div>`}
 
+// только картинки перед строками счетов: карта (цвет по банку из названия), купюры, копилка
+const BANKS=[[/maib|маиб|маип/i,'MAIB','#0a6b4f'],[/micb|moldindcon|мик?б|молдиндкон/i,'MICB','#8e2238'],[/victoria|виктори/i,'VB','#a2491a'],[/otp|отп/i,'OTP','#3d7a16'],[/fincom|финком/i,'FINCOM','#1c568f'],[/exim|эксим/i,'EXIM','#353f8c']];
+const ART={cash:['#4cc98a','<rect x="4" y="8" width="26" height="18" rx="3"/><circle cx="17" cy="17" r="4"/><path d="M8 17h1M25 17h1"/>'],
+ save:['#e5ab4f','<path d="M9 15c0-4 4-6 9-6s9 3 9 8c0 2-1 4-3 5v5h-4v-3h-5v3h-4v-5c-1-1-2-2-2-3H6v-4z"/><path d="M15 12h6"/>'],
+ other:['#8fa0c8','<path d="M6 13 17 7l11 6zM8 16v8M14 16v8M20 16v8M26 16v8M5 27h24"/>']};
+function accIcon(a){const k=a.group==='cash'?'cash':a.group==='save'||a.group==='dep'?'save':/card|debit|credit/.test(a.group)||/карт|card/i.test(a.name)?'card':'other';
+  if(k==='card'){const b=BANKS.find(x=>x[0].test(a.name));return`<span class=bcard style="background:${b?b[2]:'#3b3d7a'}"><i>${b?b[1]:''}</i><em></em></span>`}
+  return`<span class=ltile style="color:${ART[k][0]}"><svg viewBox="0 0 34 34">${ART[k][1]}</svg></span>`}
 function finAccs(){const f=ui.fin;const B=balances();let as=0,li=0;S.fin.accounts.forEach(a=>{if(a.inTotal===false)return;const v=B[a.id];if(v>=0)as+=v;else li+=v});
-  let h=`<div class=sumbar><div><span class=mut>Активы</span><b class=inc>${money(as)}</b></div><div><span class=mut>Обязательства</span><b class=exp>${money(-li)}</b></div><div><span class=mut>Итого</span><b>${money(as+li)}</b></div></div>`;
+  let h=`<div class=sumbar><div><span class=mut><i class=up>↗</i> Активы</span><b class=inc>${money(as)}</b></div><div><span class=mut><i class=dn>↘</i> Обязательства</span><b class=exp>${money(-li)}</b></div><div><span class=mut><i class=eq>Σ</i> Итого</span><b>${money(as+li)}</b></div></div>`;
   const gids=S.fin.groups.map(g=>g.id);const groups=[...S.fin.groups,{id:'__',name:'Без группы'}];
   for(const g of groups){const A=S.fin.accounts.filter(a=>(g.id==='__'?!gids.includes(a.group):a.group===g.id)&&(f.showHidden||!a.hidden));if(!A.length)continue;const gs=A.reduce((s,a)=>s+B[a.id],0);
-    h+=`<div class=card><div class=dh><b class=sm>${esc(g.name)}</b><span class=sp></span><b class="sm ${gs<0?'exp':''}">${money(gs)}</b></div>${A.map(a=>`<div class=srow data-a=openAcc data-v="${a.id}"><span>${esc(a.name)}${a.hidden?' <span class=mut>(скрыт)</span>':''}${a.inTotal===false?' <span class="mut xs">не в итогах</span>':''}</span><span class=sp></span><b class="${B[a.id]<0?'exp':B[a.id]>0?'inc':''}">${money(B[a.id])}</b></div>`).join('')}</div>`}
+    h+=`<div class=card><div class=dh><b class=sm>${esc(g.name)}</b><span class=sp></span><b class="sm ${gs<0?'exp':''}">${money(gs)}</b></div>${A.map(a=>`<div class=srow data-a=openAcc data-v="${a.id}">${accIcon(a)}<span>${esc(a.name)}${a.hidden?' <span class=mut>(скрыт)</span>':''}${a.inTotal===false?' <span class="mut xs">не в итогах</span>':''}</span><span class=sp></span><b class="${B[a.id]<0?'exp':B[a.id]>0?'inc':''}">${money(B[a.id])}</b></div>`).join('')}</div>`}
   if(!S.fin.accounts.length)h+=empty('Нет счетов','Нажми «+», чтобы добавить счёт');return h}
 function finAccDetail(){const a=accById(ui.fin.acc);if(!a){ui.fin.acc=null;return finAccs()}const B=balances();const L=txIn(...rangeFor('M'),t=>t.acc===a.id||t.to===a.id);const o=totAcc(L,a.id);
   return`<div class="card pad"><div class=row2><div><div class="mut sm">${esc(groupName(a.group))}</div><b class=big3>${esc(a.name)}</b></div><button class="btn sm" data-a=accEdit data-v="${a.id}">Изменить</button></div><div class=row2><span class=mut>Баланс сейчас</span><b class="big3 ${B[a.id]<0?'exp':''}">${money(B[a.id])}</b></div>${a.desc?`<p class="mut sm">${esc(a.desc)}</p>`:''}</div>${sumBar(o,['Поступления','Списания','Разница'])}${txGroups(L,a.id)}`}
