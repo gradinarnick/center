@@ -145,9 +145,10 @@ input.big.inc{color:var(--inc)}input.big.exp{color:var(--exp)}
 .ic .if{fill:currentColor;fill-opacity:.22}.ic.big{width:56px;height:56px}
 #nav .ic{color:currentColor}.ib .ic{width:22px;height:22px}.mrow .ic{margin-right:2px}.ib.dng .ic{color:var(--exp)}
 #fab{display:flex;align-items:center;justify-content:center}
-#nav button[data-v=draft]{color:var(--mut)}
-#nav button[data-v=draft] .ic{width:30px;height:30px;box-sizing:content-box;padding:13px;margin-top:-30px;border-radius:50%;background:linear-gradient(135deg,#8b7bff,#ff6b9d 55%,#ff9a5a);color:#fff;border:4px solid #141418;box-shadow:0 6px 18px rgba(139,123,255,.45);filter:none;opacity:1}
-#nav button[data-v=draft].on{color:var(--tx);font-weight:600}
+#aib{position:fixed;right:max(16px,calc(50% - 264px));bottom:calc(142px + env(safe-area-inset-bottom));box-sizing:border-box;width:56px;height:56px;padding:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#8b7bff,#ff6b9d 55%,#ff9a5a);color:#fff;box-shadow:0 6px 18px rgba(139,123,255,.45);z-index:7}
+#aib .ic{width:28px;height:28px;color:#fff}
+@media (min-width:1024px){#aib{right:max(16px,calc(50% - 440px))}}
+.aip{text-align:center;padding:24px 8px 14px}.aiorb{width:104px;height:104px;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#8b7bff,#ff6b9d 55%,#ff9a5a);transition:transform .1s}.aiorb .ic{width:46px;height:46px;color:#fff}.aiorb.rec{box-shadow:0 0 0 12px rgba(255,107,157,.18)}.aiorb.busy{opacity:.5}.aist{margin:18px 0 6px;font-size:15px}.aist.err{color:var(--exp)}
 .draft{padding:12px}.dbox{background:var(--card);border-radius:22px;padding:1.5px;background:linear-gradient(135deg,#8b7bff,#ff6b9d 55%,#ff9a5a)}
 .dbox textarea{display:block;width:100%;box-sizing:border-box;min-height:190px;border:0;outline:0;resize:none;background:var(--card);color:var(--tx);font-family:inherit;font-size:17px;line-height:1.5;padding:16px 16px 8px;border-radius:20.5px 20.5px 0 0}
 .dbar{display:flex;align-items:center;gap:10px;background:var(--card);padding:8px 12px 12px;border-radius:0 0 20.5px 20.5px}
@@ -171,6 +172,7 @@ input.big.inc{color:var(--inc)}input.big.exp{color:var(--exp)}
   <main id="view"></main>
 </div>
 <button id="fab" data-a="fab" aria-label="Добавить">+</button>
+<button id="aib" data-a="aiTap" aria-label="ИИ"></button>
 <input type="file" id="scanf" accept="image/*" capture="environment" hidden>
 <nav id="nav"></nav>
 <div id="ov" class="ov hidden"><div id="sheet" class="sheet"></div></div>
@@ -267,16 +269,16 @@ function refreshSheet(){if(sheetFn){const sh=$('#sheet'),st=sh.scrollTop;sh.inne
 function closeSheet(){$('#ov').classList.add('hidden');sheetFn=null;document.body.style.overflow='';render()}
 const head=(title,right='<span style="width:36px"></span>')=>`<div class=shh><button class=ib data-a=close>✕</button><b>${title}</b>${right}</div>`;
 
-const FNAV=[['tx','list','Записи'],['stats','chart','Статистика'],['draft','spark','Черновик'],['acc','wallet','Счета'],['more','dots','Ещё']];
+const FNAV=[['tx','list','Записи'],['stats','chart','Статистика'],['draft','note','Черновик'],['acc','wallet','Счета'],['more','dots','Ещё']];
 function navHTML(items,cur){return items.map(([k,i,l])=>`<button class="${cur===k?'on':''}" data-a=nav data-v=${k}>${icon(i)}${l}</button>`).join('')}
 const seg=(items,cur,act,cls='')=>`<div class="seg ${cls}">${items.map(([k,l])=>`<button class="${cur===k?'on':''}" data-a=${act} data-v=${k}>${l}</button>`).join('')}</div>`;
 const sumBar=(o,l=['Доход','Расход','Итого'])=>`<div class=sumbar><div><span class=mut>${l[0]}</span><b class=inc>${money(o.i)}</b></div><div><span class=mut>${l[1]}</span><b class=exp>${money(o.e)}</b></div><div><span class=mut>${l[2]}</span><b>${money(o.t)}</b></div></div>`;
 const empty=(t,s='')=>`<div class=empty><div>${icon('list','big')}</div><b>${t}</b><p class=sm>${s}</p></div>`;
 
 function render(){
-  if(ui.fin.tab==='draft'&&$('#draft')&&window.drawDraft){$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display='none';if(drawDraft())return}
+  if(ui.fin.tab==='draft'&&$('#draft')&&window.drawDraft){$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display='none';$('#aib').style.display='none';if(drawDraft())return}
   $('#shell').innerHTML=`<div id=top></div>`;
-  $('#top').innerHTML=finTop();$('#view').innerHTML=finView();$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display=ui.fin.tab==='more'||ui.fin.tab==='draft'?'none':''}
+  $('#top').innerHTML=finTop();$('#view').innerHTML=finView();$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display=ui.fin.tab==='more'||ui.fin.tab==='draft'?'none':'';const ab=$('#aib');ab.style.display=$('#fab').style.display;if(window.icon&&!ab.firstChild)ab.innerHTML=icon('spark')}
 
 function finTop(){const f=ui.fin;
   if(f.tab==='draft')return`<div class=tb><b class=tt1>Черновик</b></div>`;

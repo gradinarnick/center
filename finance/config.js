@@ -7,3 +7,5 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "1073232199321",
   appId: "1:1073232199321:web:e8a7acbc0901db5a4e4208"
 };
+// включить после «Enable API» в Firebase AI Logic
+window.FIN_AI_LOGIC=false;

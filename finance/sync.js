@@ -69,7 +69,7 @@ function shareHTML(){let h=head('Общий доступ');
 // ---------- Gemini: свой ключ или встроенный через Firebase ----------
 const KEY='center.fin.gemini';
 const gkey=()=>{try{return localStorage.getItem(KEY)||''}catch(e){return''}};
-const aiReady=()=>!!(gkey()||(BE&&USER));
+const aiReady=()=>!!(gkey()||(window.FIN_AI_LOGIC&&BE&&USER));
 async function askAI(parts,schema){
   const k=gkey();if(!k)return BE.ai(parts,schema);let last;
   for(const model of ['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']){try{
@@ -79,7 +79,7 @@ async function askAI(parts,schema){
     const j=await r.json();return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''))}catch(e){last=e}}
   throw last}
 const aiError=e=>[400,401,403].includes(e?.status)?'Ключ Gemini не принят. Проверь его в «Ещё → Помощник Gemini».':e?.status===429?'Лимит Gemini на сейчас исчерпан, попробуй позже.':!gkey()?'Встроенный Gemini ещё не включён. Нажми «Ключ Gemini» и вставь свой ключ.':'Gemini не ответил. Проверь интернет и попробуй ещё раз.';
-const needAI=()=>{toast('Войди через Google или добавь ключ Gemini');openSheet(keyHTML)};
+const needAI=()=>{toast('Сначала вставь ключ Gemini');openSheet(keyHTML)};
 function keyHTML(){return head('Помощник Gemini')+`<div class="card pad"><p class=sm>${gkey()?'Свой ключ добавлен и хранится только на этом телефоне.':BE&&USER?'Помощник уже работает через вход Google. Свой ключ не обязателен.':'Добавь свой ключ или войди через Google в «Общем доступе».'}</p></div>
   <div class=fld><label>Свой ключ Gemini API (из Google AI Studio)</label><input id=gk type=password autocomplete=off placeholder="${gkey()?'Ключ сохранён, вставь новый для замены':'Вставь ключ'}"></div>
   <div class=btns><button class="btn pri" data-a=keySave>Сохранить</button>${gkey()?'<button class="btn dng" data-a=keyDel>Удалить ключ</button>':''}</div>`}
@@ -105,26 +105,26 @@ async function parseRecords(said,audio){
     return{done,heard:String(r.heard||'').trim()}}
 
 const DKEY='center.fin.draft';
-let DR={text:'',queue:[],ids:[]},REC=null,DBUSY=false,DERR='',DHEARD='',DSTART=false;
+let DR={text:'',queue:[],ids:[]},REC=null,DBUSY=false,DERR='',DSTART=false;
 try{DR=Object.assign(DR,JSON.parse(localStorage.getItem(DKEY)||'{}'))}catch(e){}
 if(DR.queue.length){DR.text=[...DR.queue,DR.text].filter(Boolean).join('\n');DR.queue=[]}
 const dsave=()=>{try{localStorage.setItem(DKEY,JSON.stringify(DR))}catch(e){}};
-const dstatus=()=>REC?'Записываю. Нажми микрофон ещё раз, когда закончишь.':DBUSY?'Разбираю…':DERR||(DHEARD?'Услышал: «'+DHEARD+'»':'Напиши и нажми Enter: строка сама уйдёт в записи.');
+const dstatus=()=>DBUSY?'Разбираю…':DERR||('Напиши и нажми Enter: строка сама уйдёт в записи.');
 function dlist(){const L=DR.ids.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean);
   return L.length?`<div class=dhead><span>Разнесено</span><button class=dclear data-a=dClear>Скрыть</button></div>${txGroups(L)}`:''}
 function draftView(){return`<div class=draft>
   <div class=dbox><textarea id=draft placeholder="Пиши как удобно:&#10;хлеб 20&#10;заправка 500 картой&#10;зарплата 12000">${esc(DR.text)}</textarea>
-  <div class=dbar><button class="dbtn ${REC?'on':''}" data-a=dMic aria-label="Говорить">${icon('mic')}</button><button class=dbtn data-a=scan aria-label="Фото чека">${icon('camera')}</button><span class=sp></span><button class=dgo data-a=dGo ${DBUSY?'disabled':''}>${icon('spark')}Разнести</button></div></div>
+  <div class=dbar><button class=dbtn data-a=aiTap aria-label="Говорить">${icon('mic')}</button><button class=dbtn data-a=scan aria-label="Фото чека">${icon('camera')}</button><span class=sp></span><button class=dgo data-a=dGo ${DBUSY?'disabled':''}>${icon('spark')}Разнести</button></div></div>
   <p id=dstat class="dstat ${DERR?'err':''}">${esc(dstatus())}</p>
   ${gkey()?'':`<button class=dkey data-a=aiKey>${icon('spark')}<span><b>Подключить Gemini</b><br>Вставь свой ключ, чтобы записи разносились сами</span></button>`}
   <div id=dlist>${dlist()}</div></div>`}
 // пока человек печатает, поле не пересоздаётся
 function drawDraft(){const t=$('#draft');if(!t)return false;if(t.value!==DR.text)t.value=DR.text;
   const st=$('#dstat');st.textContent=dstatus();st.classList.toggle('err',!!DERR);$('#dlist').innerHTML=dlist();
-  $('[data-a=dMic]').classList.toggle('on',!!REC);$('[data-a=dGo]').disabled=DBUSY;return true}
+  $('[data-a=dGo]').disabled=DBUSY;return true}
 const dshow=()=>{if(ui.fin.tab==='draft'&&!drawDraft())render()};
 async function pump(){if(DBUSY)return;DBUSY=true;
-  while(DR.queue.length){const said=DR.queue[0];DERR='';DHEARD='';dshow();
+  while(DR.queue.length){const said=DR.queue[0];DERR='';dshow();
     try{const r=await parseRecords(said,null);DR.queue.shift();
       if(r.done.length){DR.ids=[...r.done,...DR.ids].slice(0,30);save();render();toast('Добавлено: '+r.done.length)}else{DR.text=[said,DR.text].filter(Boolean).join('\n');DERR='Не нашёл суммы. Напиши, что и за сколько.'}}
     catch(e){console.error(e);DR.text=[...DR.queue,DR.text].filter(Boolean).join('\n');DR.queue=[];DERR=aiError(e)}
@@ -135,22 +135,43 @@ function dSend(all){const t=$('#draft');if(t)DR.text=t.value;const cut=all?DR.te
   DR.queue.push(part);DR.text=DR.text.slice(cut);dsave();dshow();pump()}
 document.addEventListener('input',e=>{if(e.target.id!=='draft')return;DR.text=e.target.value;DERR='';dsave();
   if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')dSend(false)});
-// запись голоса уходит в Gemini целиком: он сам слушает и разбирает
-async function dMic(){if(REC){REC.stop();return}
-  if(DBUSY||DSTART)return;if(!aiReady())return needAI();
-  const no=m=>{DERR=m;dshow()};
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return no('Здесь нельзя записать голос. Напиши текстом.');
+// боковая кнопка ИИ: говоришь, пауза сама останавливает запись, Gemini всё добавляет
+let AI={state:'idle',heard:'',err:'',ids:[]};
+function aiHTML(){const s=AI.state,L=AI.ids.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean);
+  return head('ИИ')+`<div class=aip>
+  <button class="aiorb ${s}" data-a=aiTap ${s==='busy'?'disabled':''} aria-label="${s==='rec'?'Готово':'Говорить'}">${icon(s==='rec'?'mic':'spark')}</button>
+  <p class="aist ${AI.err?'err':''}">${esc(s==='rec'?'Слушаю. Замолчи на пару секунд, и я всё добавлю.':s==='busy'?'Разбираю…':AI.err||(L.length?'Добавлено: '+L.length:'Нажми и говори'))}</p>
+  ${AI.heard?`<p class="mut sm">Услышал: «${esc(AI.heard)}»</p>`:''}</div>
+  ${L.length?txGroups(L)+`<div class=btns><button class="btn dng" data-a=aiUndo>Отменить</button><button class="btn pri" data-a=close>Готово</button></div>`:''}`}
+const aiShow=()=>{if(sheetFn===aiHTML)refreshSheet()};
+async function aiTap(){if(REC){REC.stop();return}
+  if(AI.state==='busy'||DSTART)return;if(!aiReady())return needAI();
+  AI={state:'idle',heard:'',err:'',ids:[]};openSheet(aiHTML);
+  const no=m=>{AI.state='idle';AI.err=m;aiShow()};
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return no('Здесь нельзя записать голос. Напиши в «Черновике».');
   let stream;DSTART=true;
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){return no('Разреши приложению доступ к микрофону.')}finally{DSTART=false}
-  const chunks=[],r=new MediaRecorder(stream),t0=Date.now();REC=r;DERR='';DHEARD='';
-  const watch=setInterval(()=>{if((ui.fin.tab!=='draft'||Date.now()-t0>60000)&&r.state!=='inactive')r.stop()},300);
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){console.error(e);return no('Нет доступа к микрофону. Разреши его для приложения и для Chrome.')}finally{DSTART=false}
+  const off=()=>stream.getTracks().forEach(t=>t.stop());
+  if(sheetFn!==aiHTML)return off();
+  const chunks=[],r=new MediaRecorder(stream),t0=Date.now();REC=r;AI.state='rec';
+  // пауза после речи заканчивает запись
+  let ctx,an,buf,floor=1,spoke=0,last=0;
+  try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(stream).connect(an);buf=new Float32Array(an.fftSize)}catch(e){an=null}
+  const watch=setInterval(()=>{if(r.state==='inactive')return;const now=Date.now();
+    if(an&&ctx.state==='running'){an.getFloatTimeDomainData(buf);const v=Math.sqrt(buf.reduce((a,x)=>a+x*x,0)/buf.length);floor=Math.min(floor,Math.max(v,.002));
+      if(v>Math.max(.015,Math.min(floor*3,.06))){spoke++;last=now}
+      const orb=$('.aiorb');if(orb)orb.style.transform=`scale(${1+Math.min(v*3,.25)})`;
+      if(spoke>2&&now-last>1800)return r.stop()}
+    if(sheetFn!==aiHTML||now-t0>60000)r.stop()},100);
   r.ondataavailable=e=>chunks.push(e.data);
-  r.onstop=async()=>{clearInterval(watch);stream.getTracks().forEach(t=>t.stop());REC=null;DBUSY=true;dshow();
-    try{const x=await parseRecords('',await toWav(new Blob(chunks,{type:r.mimeType})));DHEARD=x.heard;
-      if(x.done.length){DR.ids=[...x.done,...DR.ids].slice(0,30);dsave();save();render();toast('Добавлено: '+x.done.length)}else DERR='Не расслышал сумму. Скажи, что и за сколько.'}
-    catch(e){console.error(e);DERR=aiError(e)}
-    DBUSY=false;dshow();pump()};
-  r.start();dshow()}
+  r.onstop=async()=>{clearInterval(watch);off();ctx?.close().catch(()=>{});REC=null;
+    if(sheetFn!==aiHTML){AI.state='idle';return}
+    AI.state='busy';aiShow();
+    try{const x=await parseRecords('',await toWav(new Blob(chunks,{type:r.mimeType})));AI.heard=x.heard;AI.ids=x.done;
+      if(x.done.length){DR.ids=[...x.done,...DR.ids].slice(0,30);dsave();save();render();toast('Добавлено: '+x.done.length)}else AI.err='Не расслышал сумму. Нажми и скажи, что и за сколько.'}
+    catch(e){console.error(e);AI.err=aiError(e)}
+    AI.state='idle';aiShow()};
+  r.start();aiShow()}
 
 // ---------- сканер чека ----------
 let SC=null;
@@ -197,7 +218,8 @@ Object.assign(ACT,{
   invite:()=>{addPerson().catch(fail)},
   kick:(v,el)=>{if(!armed(el))return;BE.updateBook(S.book,{members:BOOK.members.filter(m=>m!==v)}).catch(fail)},
   scan:()=>$('#scanf').click(),scanSave,
-  dMic,dGo:()=>dSend(true),dClear:()=>{DR.ids=[];dsave();dshow()},
+  aiTap,aiUndo:()=>{const ids=new Set(AI.ids);S.fin.tx=S.fin.tx.filter(t=>!ids.has(t.id));DR.ids=DR.ids.filter(i=>!ids.has(i));AI.ids=[];AI.heard='';dsave();save();render();aiShow();toast('Отменено')},
+  dGo:()=>dSend(true),dClear:()=>{DR.ids=[];dsave();dshow()},
   voice:()=>{ACT.nav('draft')},
   aiKey:()=>openSheet(keyHTML),
   keySave:()=>{const v=$('#gk').value.trim();if(!v)return toast('Вставь ключ');try{localStorage.setItem(KEY,v)}catch(e){return toast('Не удалось сохранить')}refreshSheet();toast('Ключ сохранён')},
