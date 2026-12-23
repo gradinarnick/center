@@ -18,7 +18,7 @@ async function firebaseBackend(cfg){
     setTx:(id,t)=>F.setDoc(F.doc(txc(id),t.id),t),
     delTx:(id,tid)=>F.deleteDoc(F.doc(txc(id),tid)),
     ai:async(parts,schema)=>{const AI=await import(base('ai'));const ai=AI.getAI(app,{backend:new AI.GoogleAIBackend()});let last;
-      for(const model of ['gemini-3.8-flash','gemini-3.5-flash-lite']){try{const m=AI.getGenerativeModel(ai,{model,generationConfig:{responseMimeType:'application/json',responseSchema:schema}});
+      for(const model of ['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']){try{const m=AI.getGenerativeModel(ai,{model,generationConfig:{responseMimeType:'application/json',responseSchema:schema}});
         const r=await m.generateContent(parts);return JSON.parse(r.response.text())}catch(e){last=e}}
       throw last}
   };

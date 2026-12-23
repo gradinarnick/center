@@ -145,7 +145,18 @@ input.big.inc{color:var(--inc)}input.big.exp{color:var(--exp)}
 .ic .if{fill:currentColor;fill-opacity:.22}.ic.big{width:56px;height:56px}
 #nav .ic{color:currentColor}.ib .ic{width:22px;height:22px}.mrow .ic{margin-right:2px}.ib.dng .ic{color:var(--exp)}
 #fab{display:flex;align-items:center;justify-content:center}
-#micb{position:fixed;right:max(20px,calc(50% - 260px));bottom:calc(138px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;border:2px solid var(--acc,#ef7272);background:var(--card2);color:var(--tx);font:700 18px/1 system-ui;z-index:7}
+#nav button[data-v=draft]{color:var(--mut)}
+#nav button[data-v=draft] .ic{width:30px;height:30px;box-sizing:content-box;padding:13px;margin-top:-30px;border-radius:50%;background:linear-gradient(135deg,#8b7bff,#ff6b9d 55%,#ff9a5a);color:#fff;border:4px solid #141418;box-shadow:0 6px 18px rgba(139,123,255,.45);filter:none;opacity:1}
+#nav button[data-v=draft].on{color:var(--tx);font-weight:600}
+.draft{padding:12px}.dbox{background:var(--card);border-radius:22px;padding:1.5px;background:linear-gradient(135deg,#8b7bff,#ff6b9d 55%,#ff9a5a)}
+.dbox textarea{display:block;width:100%;box-sizing:border-box;min-height:190px;border:0;outline:0;resize:none;background:var(--card);color:var(--tx);font-family:inherit;font-size:17px;line-height:1.5;padding:16px 16px 8px;border-radius:20.5px 20.5px 0 0}
+.dbar{display:flex;align-items:center;gap:10px;background:var(--card);padding:8px 12px 12px;border-radius:0 0 20.5px 20.5px}
+.dbtn{width:46px;height:46px;border-radius:50%;border:0;background:var(--card2);color:var(--tx);display:flex;align-items:center;justify-content:center}.dbtn .ic,.dgo .ic{width:22px;height:22px}.dgo .ic{color:#fff}
+.dbtn.on{background:var(--exp);color:#fff;animation:dp 1.2s infinite}@keyframes dp{50%{box-shadow:0 0 0 9px rgba(255,107,107,.2)}}
+.dgo{height:46px;border:0;border-radius:23px;padding:0 20px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;color:#fff;background:linear-gradient(135deg,#8b7bff,#ff6b9d)}.dgo:disabled{opacity:.5}
+.dstat{color:var(--mut);font-size:13px;margin:10px 6px}.dstat.err{color:var(--exp)}
+.dkey{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--mut);border-radius:16px;padding:14px;font-size:13px}.dkey b{color:var(--tx);font-size:15px}.dkey .ic{width:28px;height:28px;color:#8b7bff;flex:none}
+.dhead{display:flex;justify-content:space-between;align-items:center;margin:16px 6px 0;font-weight:600}.dclear{border:0;background:none;color:var(--mut)}
 .mic{width:96px;height:96px;border-radius:50%;border:1px solid var(--line);background:var(--card2);margin:10px auto;display:flex;align-items:center;justify-content:center}.mic.on{border-color:var(--exp);box-shadow:0 0 0 8px #ff6b6b22}
 
 .who{display:inline-block;font-size:10.5px;background:#9fb4ff22;color:#b9c8ff;border-radius:5px;padding:0 5px;margin-left:4px}
@@ -159,7 +170,6 @@ input.big.inc{color:var(--inc)}input.big.exp{color:var(--exp)}
   <header id="shell"></header>
   <main id="view"></main>
 </div>
-<button id="micb" data-a="ai" aria-label="ИИ-помощник">ИИ</button>
 <button id="fab" data-a="fab" aria-label="Добавить">+</button>
 <input type="file" id="scanf" accept="image/*" capture="environment" hidden>
 <nav id="nav"></nav>
@@ -257,17 +267,19 @@ function refreshSheet(){if(sheetFn){const sh=$('#sheet'),st=sh.scrollTop;sh.inne
 function closeSheet(){$('#ov').classList.add('hidden');sheetFn=null;document.body.style.overflow='';render()}
 const head=(title,right='<span style="width:36px"></span>')=>`<div class=shh><button class=ib data-a=close>✕</button><b>${title}</b>${right}</div>`;
 
-const FNAV=[['tx','list','Записи'],['stats','chart','Статистика'],['acc','wallet','Счета'],['more','dots','Ещё']];
+const FNAV=[['tx','list','Записи'],['stats','chart','Статистика'],['draft','spark','Черновик'],['acc','wallet','Счета'],['more','dots','Ещё']];
 function navHTML(items,cur){return items.map(([k,i,l])=>`<button class="${cur===k?'on':''}" data-a=nav data-v=${k}>${icon(i)}${l}</button>`).join('')}
 const seg=(items,cur,act,cls='')=>`<div class="seg ${cls}">${items.map(([k,l])=>`<button class="${cur===k?'on':''}" data-a=${act} data-v=${k}>${l}</button>`).join('')}</div>`;
 const sumBar=(o,l=['Доход','Расход','Итого'])=>`<div class=sumbar><div><span class=mut>${l[0]}</span><b class=inc>${money(o.i)}</b></div><div><span class=mut>${l[1]}</span><b class=exp>${money(o.e)}</b></div><div><span class=mut>${l[2]}</span><b>${money(o.t)}</b></div></div>`;
 const empty=(t,s='')=>`<div class=empty><div>${icon('list','big')}</div><b>${t}</b><p class=sm>${s}</p></div>`;
 
 function render(){
+  if(ui.fin.tab==='draft'&&$('#draft')&&window.drawDraft){$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display='none';if(drawDraft())return}
   $('#shell').innerHTML=`<div id=top></div>`;
-  $('#top').innerHTML=finTop();$('#view').innerHTML=finView();$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display=ui.fin.tab==='more'?'none':'';$('#micb').style.display=ui.fin.tab==='tx'?'':'none'}
+  $('#top').innerHTML=finTop();$('#view').innerHTML=finView();$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display=ui.fin.tab==='more'||ui.fin.tab==='draft'?'none':''}
 
 function finTop(){const f=ui.fin;
+  if(f.tab==='draft')return`<div class=tb><b class=tt1>Черновик</b></div>`;
   if(f.tab==='more')return`<div class=tb><b class=tt1>Ещё</b></div>`;
   if(f.tab==='acc'&&!f.acc)return`<div class=tb><b class=tt1>Счета</b><span class=sp></span><button class="ib ${f.showHidden?'on':''}" data-a=accHidden title="Показать скрытые">${icon('eye')}</button><button class=ib data-a=accNew title="Новый счёт">${icon('plus')}</button></div>`;
   const c=navCtx();
@@ -279,6 +291,7 @@ function finTop(){const f=ui.fin;
   return h}
 
 function finView(){const f=ui.fin;
+  if(f.tab==='draft')return draftView();
   if(f.tab==='tx'){if(f.sub==='daily')return txGroups(txIn(...rangeFor('M')));if(f.sub==='cal')return finCal();if(f.sub==='week')return finWeek();if(f.sub==='month')return finMonths();return finSum()}
   if(f.tab==='stats')return f.ssub==='budget'?finBudget():f.ssub==='notes'?finNotes():finStats();
   if(f.tab==='acc')return f.acc?finAccDetail():finAccs();

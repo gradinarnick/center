@@ -72,26 +72,20 @@ const gkey=()=>{try{return localStorage.getItem(KEY)||''}catch(e){return''}};
 const aiReady=()=>!!(gkey()||(BE&&USER));
 async function askAI(parts,schema){
   const k=gkey();if(!k)return BE.ai(parts,schema);let last;
-  for(const model of ['gemini-3.8-flash','gemini-3.5-flash-lite']){try{
+  for(const model of ['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']){try{
     const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':k},
       body:JSON.stringify({contents:[{parts:parts.map(p=>typeof p==='string'?{text:p}:p)}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema}})});
     if(!r.ok)throw Object.assign(new Error('Gemini '+r.status),{status:r.status});
     const j=await r.json();return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''))}catch(e){last=e}}
   throw last}
-const aiError=e=>[400,401,403].includes(e?.status)?'Ключ Gemini не принят. Проверь его в «Ещё → Помощник Gemini».':e?.status===429?'Лимит Gemini на сейчас исчерпан, попробуй позже.':'Gemini не ответил. Проверь интернет и попробуй ещё раз.';
+const aiError=e=>[400,401,403].includes(e?.status)?'Ключ Gemini не принят. Проверь его в «Ещё → Помощник Gemini».':e?.status===429?'Лимит Gemini на сейчас исчерпан, попробуй позже.':!gkey()?'Встроенный Gemini ещё не включён. Нажми «Ключ Gemini» и вставь свой ключ.':'Gemini не ответил. Проверь интернет и попробуй ещё раз.';
 const needAI=()=>{toast('Войди через Google или добавь ключ Gemini');openSheet(keyHTML)};
 function keyHTML(){return head('Помощник Gemini')+`<div class="card pad"><p class=sm>${gkey()?'Свой ключ добавлен и хранится только на этом телефоне.':BE&&USER?'Помощник уже работает через вход Google. Свой ключ не обязателен.':'Добавь свой ключ или войди через Google в «Общем доступе».'}</p></div>
   <div class=fld><label>Свой ключ Gemini API (из Google AI Studio)</label><input id=gk type=password autocomplete=off placeholder="${gkey()?'Ключ сохранён, вставь новый для замены':'Вставь ключ'}"></div>
   <div class=btns><button class="btn pri" data-a=keySave>Сохранить</button>${gkey()?'<button class="btn dng" data-a=keyDel>Удалить ключ</button>':''}</div>`}
 
-// ---------- голос и текст: записи добавляются сами ----------
-let VC=null,REC=null;
+// ---------- черновик: пишешь или говоришь, записи разносятся сами ----------
 const VSCHEMA={type:'object',properties:{records:{type:'array',items:{type:'object',properties:{type:{type:'string',enum:['exp','inc','tr']},sum:{type:'number'},account:{type:'string'},to:{type:'string'},cat:{type:'string'},sub:{type:'string'},note:{type:'string'},date:{type:'string'}},required:['type','sum','account','to','cat','sub','note','date']}},heard:{type:'string'}},required:['records','heard']};
-function voiceHTML(){const h=head('ИИ-помощник');
-  if(VC.done)return h+`<p class="mut sm">Добавлено: ${VC.done.length}</p>${VC.heard?`<p class="mut sm">Услышал: «${esc(VC.heard)}»</p>`:''}${txGroups(VC.done.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean))}<div class=btns><button class="btn pri" data-a=close>Готово</button><button class=btn data-a=voiceMore>Ещё</button><button class="btn dng" data-a=voiceUndo>Отменить</button></div>`;
-  return h+`<div class=center><button class="mic ${VC.on?'on':''}" data-a=mic aria-label="Говорить">${icon('mic','big')}</button><p class="mut sm">${VC.busy?'Разбираю…':VC.on?'Записываю. Нажми ещё раз, когда закончишь.':'Например: «купил хлеб за 20 и заправился на 500 картой»'}</p></div>
-  <textarea id=vtext rows=3 placeholder="Или напиши здесь">${esc(VC.text)}</textarea>${VC.err?`<p class="exp sm">${esc(VC.err)}</p>`:''}<div class=btns><button class="btn pri" data-a=voiceSend ${VC.busy?'disabled':''}>Добавить</button></div><div class=btns><button class=btn data-a=scan>${icon('camera')} Сканировать чек</button><button class=btn data-a=aiKey>Ключ Gemini</button></div>`}
-const voiceShow=()=>{if(sheetFn===voiceHTML)refreshSheet()};
 async function toWav(blob){const C=window.AudioContext||window.webkitAudioContext,ctx=new C();let buf;
   try{buf=await ctx.decodeAudioData(await blob.arrayBuffer())}finally{ctx.close()}
   const rate=16000,off=new OfflineAudioContext(1,Math.max(1,Math.ceil(buf.duration*rate)),rate),src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
@@ -99,36 +93,64 @@ async function toWav(blob){const C=window.AudioContext||window.webkitAudioContex
   w(0,'RIFF');v.setUint32(4,36+pcm.length*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,pcm.length*2,true);
   pcm.forEach((x,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,x))*32767,true));
   return await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(new Blob([v],{type:'audio/wav'}))})}
-// запись голоса уходит в Gemini целиком: он сам слушает и разбирает
-async function listen(){if(REC){REC.stop();return}
-  const me=VC;if(me.busy||me.starting)return;if(!aiReady())return needAI();
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){me.err='Здесь нельзя записать голос. Напиши в поле ниже.';return voiceShow()}
-  let stream;me.starting=true;
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){me.err='Разреши приложению доступ к микрофону.';return voiceShow()}finally{me.starting=false}
-  const stop=()=>stream.getTracks().forEach(t=>t.stop()),open=()=>VC===me&&sheetFn===voiceHTML;
-  if(!open())return stop();
-  const chunks=[],r=new MediaRecorder(stream),t0=Date.now();REC=r;
-  const watch=setInterval(()=>{if((!open()||Date.now()-t0>60000)&&r.state!=='inactive')r.stop()},300);
-  r.ondataavailable=e=>chunks.push(e.data);
-  r.onstop=async()=>{clearInterval(watch);stop();if(REC===r)REC=null;me.on=false;if(!open())return;
-    me.busy=true;voiceShow();
-    try{me.audio=await toWav(new Blob(chunks,{type:r.mimeType}))}catch(e){console.error(e);me.busy=false;me.err='Запись не получилась, попробуй ещё раз.';return voiceShow()}
-    me.busy=false;if(open())voiceSend()};
-  me.on=true;me.err='';me.audio=null;r.start();voiceShow()}
-async function voiceSend(){const me=VC,t=$('#vtext');if(t)me.text=t.value;if(REC||me.busy)return;const said=me.text.trim(),audio=said?null:me.audio;if(!said&&!audio)return;
-  if(!aiReady())return needAI();me.busy=true;me.err='';voiceShow();
-  try{const f=S.fin,list=type=>f.cats[type].map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
+async function parseRecords(said,audio){
+  const f=S.fin,list=type=>f.cats[type].map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
     const def=accById(f.set.lastAcc)||f.accounts.find(a=>!a.hidden);
     const r=await askAI([`Ты ведёшь домашнюю бухгалтерию. Сейчас ${dt(new Date())} (${WDF[new Date().getDay()]}), валюта ${f.set.cur}. Разбери фразу на записи: exp расход, inc доход, tr перевод между счетами. Счета: ${f.accounts.filter(a=>!a.hidden).map(a=>a.name).join('; ')}. Если счёт не назван, бери "${def?.name}". Для tr укажи to (куда), иначе пусто. Категории расходов: ${list('exp')}. Категории доходов: ${list('inc')}. cat и sub строго из списков (sub пустая, если не подходит; для tr обе пустые). note — коротко что это. date в формате YYYY-MM-DDTHH:MM. Ничего не выдумывай: без суммы запись не создавай. В heard напиши дословно, что сказано или написано. ${audio?'Фраза в аудиозаписи (говорят по-русски, возможны румынские названия).':'Фраза: «'+said+'»'}`,...(audio?[{inlineData:{mimeType:'audio/wav',data:audio}}]:[])],VSCHEMA);
-    if(VC!==me||sheetFn!==voiceHTML)return;
     const norm=s=>String(s||'').trim().toLowerCase(),acc=n=>f.accounts.find(a=>norm(a.name)===norm(n)),done=[];
     for(const x of r.records||[]){const sum=Math.round((+x.sum||0)*100)/100;if(!(sum>0))continue;const type=['exp','inc','tr'].includes(x.type)?x.type:'exp';
       const from=acc(x.account)||def;if(!from)continue;let c=null,to=null;
       if(type==='tr'){to=acc(x.to);if(!to||to.id===from.id)continue}else c=f.cats[type].find(c=>norm(c.name)===norm(x.cat))||f.cats[type].find(c=>c.name==='Другое')||f.cats[type][0];
       const id=uid();f.tx.push({id,type,date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x.date)?x.date.slice(0,16):dt(new Date()),acc:from.id,to:to?.id||null,cat:c?.id||null,sub:c?.subs.find(s=>norm(s.name)===norm(x.sub))?.id||null,amt:sum,note:String(x.note||'').trim(),desc:String(said||r.heard||'').trim()});done.push(id)}
-    me.busy=false;me.heard=String(r.heard||'').trim();if(done.length){me.audio=null;me.done=done;save();render()}else me.err='Не нашёл суммы или счёт. Скажи, что и за сколько.';
-  }catch(e){console.error(e);me.busy=false;me.err=aiError(e)}
-  if(VC===me)voiceShow()}
+    return{done,heard:String(r.heard||'').trim()}}
+
+const DKEY='center.fin.draft';
+let DR={text:'',queue:[],ids:[]},REC=null,DBUSY=false,DERR='',DHEARD='',DSTART=false;
+try{DR=Object.assign(DR,JSON.parse(localStorage.getItem(DKEY)||'{}'))}catch(e){}
+if(DR.queue.length){DR.text=[...DR.queue,DR.text].filter(Boolean).join('\n');DR.queue=[]}
+const dsave=()=>{try{localStorage.setItem(DKEY,JSON.stringify(DR))}catch(e){}};
+const dstatus=()=>REC?'Записываю. Нажми микрофон ещё раз, когда закончишь.':DBUSY?'Разбираю…':DERR||(DHEARD?'Услышал: «'+DHEARD+'»':'Напиши и нажми Enter: строка сама уйдёт в записи.');
+function dlist(){const L=DR.ids.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean);
+  return L.length?`<div class=dhead><span>Разнесено</span><button class=dclear data-a=dClear>Скрыть</button></div>${txGroups(L)}`:''}
+function draftView(){return`<div class=draft>
+  <div class=dbox><textarea id=draft placeholder="Пиши как удобно:&#10;хлеб 20&#10;заправка 500 картой&#10;зарплата 12000">${esc(DR.text)}</textarea>
+  <div class=dbar><button class="dbtn ${REC?'on':''}" data-a=dMic aria-label="Говорить">${icon('mic')}</button><button class=dbtn data-a=scan aria-label="Фото чека">${icon('camera')}</button><span class=sp></span><button class=dgo data-a=dGo ${DBUSY?'disabled':''}>${icon('spark')}Разнести</button></div></div>
+  <p id=dstat class="dstat ${DERR?'err':''}">${esc(dstatus())}</p>
+  ${gkey()?'':`<button class=dkey data-a=aiKey>${icon('spark')}<span><b>Подключить Gemini</b><br>Вставь свой ключ, чтобы записи разносились сами</span></button>`}
+  <div id=dlist>${dlist()}</div></div>`}
+// пока человек печатает, поле не пересоздаётся
+function drawDraft(){const t=$('#draft');if(!t)return false;if(t.value!==DR.text)t.value=DR.text;
+  const st=$('#dstat');st.textContent=dstatus();st.classList.toggle('err',!!DERR);$('#dlist').innerHTML=dlist();
+  $('[data-a=dMic]').classList.toggle('on',!!REC);$('[data-a=dGo]').disabled=DBUSY;return true}
+const dshow=()=>{if(ui.fin.tab==='draft'&&!drawDraft())render()};
+async function pump(){if(DBUSY)return;DBUSY=true;
+  while(DR.queue.length){const said=DR.queue[0];DERR='';DHEARD='';dshow();
+    try{const r=await parseRecords(said,null);DR.queue.shift();
+      if(r.done.length){DR.ids=[...r.done,...DR.ids].slice(0,30);save();render();toast('Добавлено: '+r.done.length)}else{DR.text=[said,DR.text].filter(Boolean).join('\n');DERR='Не нашёл суммы. Напиши, что и за сколько.'}}
+    catch(e){console.error(e);DR.text=[...DR.queue,DR.text].filter(Boolean).join('\n');DR.queue=[];DERR=aiError(e)}
+    dsave()}
+  DBUSY=false;dshow()}
+function dSend(all){const t=$('#draft');if(t)DR.text=t.value;const cut=all?DR.text.length:DR.text.lastIndexOf('\n')+1,part=DR.text.slice(0,cut).trim();
+  if(!part){dsave();return}if(!aiReady()){dsave();return needAI()}
+  DR.queue.push(part);DR.text=DR.text.slice(cut);dsave();dshow();pump()}
+document.addEventListener('input',e=>{if(e.target.id!=='draft')return;DR.text=e.target.value;DERR='';dsave();
+  if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')dSend(false)});
+// запись голоса уходит в Gemini целиком: он сам слушает и разбирает
+async function dMic(){if(REC){REC.stop();return}
+  if(DBUSY||DSTART)return;if(!aiReady())return needAI();
+  const no=m=>{DERR=m;dshow()};
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return no('Здесь нельзя записать голос. Напиши текстом.');
+  let stream;DSTART=true;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){return no('Разреши приложению доступ к микрофону.')}finally{DSTART=false}
+  const chunks=[],r=new MediaRecorder(stream),t0=Date.now();REC=r;DERR='';DHEARD='';
+  const watch=setInterval(()=>{if((ui.fin.tab!=='draft'||Date.now()-t0>60000)&&r.state!=='inactive')r.stop()},300);
+  r.ondataavailable=e=>chunks.push(e.data);
+  r.onstop=async()=>{clearInterval(watch);stream.getTracks().forEach(t=>t.stop());REC=null;DBUSY=true;dshow();
+    try{const x=await parseRecords('',await toWav(new Blob(chunks,{type:r.mimeType})));DHEARD=x.heard;
+      if(x.done.length){DR.ids=[...x.done,...DR.ids].slice(0,30);dsave();save();render();toast('Добавлено: '+x.done.length)}else DERR='Не расслышал сумму. Скажи, что и за сколько.'}
+    catch(e){console.error(e);DERR=aiError(e)}
+    DBUSY=false;dshow();pump()};
+  r.start();dshow()}
 
 // ---------- сканер чека ----------
 let SC=null;
@@ -175,9 +197,8 @@ Object.assign(ACT,{
   invite:()=>{addPerson().catch(fail)},
   kick:(v,el)=>{if(!armed(el))return;BE.updateBook(S.book,{members:BOOK.members.filter(m=>m!==v)}).catch(fail)},
   scan:()=>$('#scanf').click(),scanSave,
-  ai:()=>{VC={text:'',on:false};openSheet(voiceHTML)},voice:()=>{VC={text:'',on:false};openSheet(voiceHTML);listen()},mic:listen,voiceSend,
-  voiceMore:()=>{VC={text:'',on:false};refreshSheet();listen()},
-  voiceUndo:()=>{S.fin.tx=S.fin.tx.filter(t=>!VC.done.includes(t.id));save();closeSheet();toast('Отменено')},
+  dMic,dGo:()=>dSend(true),dClear:()=>{DR.ids=[];dsave();dshow()},
+  voice:()=>{ACT.nav('draft')},
   aiKey:()=>openSheet(keyHTML),
   keySave:()=>{const v=$('#gk').value.trim();if(!v)return toast('Вставь ключ');try{localStorage.setItem(KEY,v)}catch(e){return toast('Не удалось сохранить')}refreshSheet();toast('Ключ сохранён')},
   keyDel:(v,el)=>{if(!armed(el))return;localStorage.removeItem(KEY);refreshSheet()},
