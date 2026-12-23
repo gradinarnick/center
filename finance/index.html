@@ -145,9 +145,9 @@ input.big.inc{color:var(--inc)}input.big.exp{color:var(--exp)}
 .ic .if{fill:currentColor;fill-opacity:.22}.ic.big{width:56px;height:56px}
 #nav .ic{color:currentColor}.ib .ic{width:22px;height:22px}.mrow .ic{margin-right:2px}.ib.dng .ic{color:var(--exp)}
 #fab{display:flex;align-items:center;justify-content:center}
-#micb{position:fixed;right:max(20px,calc(50% - 260px));bottom:calc(196px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--card2);display:flex;align-items:center;justify-content:center;z-index:7}
+#micb{position:fixed;right:max(20px,calc(50% - 260px));bottom:calc(138px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;border:2px solid var(--acc,#ef7272);background:var(--card2);color:var(--tx);font:700 18px/1 system-ui;z-index:7}
 .mic{width:96px;height:96px;border-radius:50%;border:1px solid var(--line);background:var(--card2);margin:10px auto;display:flex;align-items:center;justify-content:center}.mic.on{border-color:var(--exp);box-shadow:0 0 0 8px #ff6b6b22}
-#cam{position:fixed;right:max(20px,calc(50% - 260px));bottom:calc(138px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--card2);display:flex;align-items:center;justify-content:center;z-index:7}
+
 .who{display:inline-block;font-size:10.5px;background:#9fb4ff22;color:#b9c8ff;border-radius:5px;padding:0 5px;margin-left:4px}
 .scsum{width:100px!important;text-align:right}.ipick{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}.ipick button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:5px 0;display:flex;justify-content:center}.ipick button.on{border-color:var(--acc)}
 .card.pad select{margin-top:6px}
@@ -159,8 +159,7 @@ input.big.inc{color:var(--inc)}input.big.exp{color:var(--exp)}
   <header id="shell"></header>
   <main id="view"></main>
 </div>
-<button id="micb" data-a="voice" aria-label="Голосовой ввод"></button>
-<button id="cam" data-a="scan" aria-label="Сканировать чек"></button>
+<button id="micb" data-a="ai" aria-label="ИИ-помощник">ИИ</button>
 <button id="fab" data-a="fab" aria-label="Добавить">+</button>
 <input type="file" id="scanf" accept="image/*" capture="environment" hidden>
 <nav id="nav"></nav>
@@ -266,7 +265,7 @@ const empty=(t,s='')=>`<div class=empty><div>${icon('list','big')}</div><b>${t}<
 
 function render(){
   $('#shell').innerHTML=`<div id=top></div>`;
-  $('#top').innerHTML=finTop();$('#view').innerHTML=finView();$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display=ui.fin.tab==='more'?'none':'';$('#cam').style.display=ui.fin.tab==='tx'?'':'none';$('#cam').innerHTML=icon('camera');$('#micb').style.display=ui.fin.tab==='tx'?'':'none';$('#micb').innerHTML=icon('mic')}
+  $('#top').innerHTML=finTop();$('#view').innerHTML=finView();$('#nav').innerHTML=navHTML(FNAV,ui.fin.tab);$('#fab').style.display=ui.fin.tab==='more'?'none':'';$('#micb').style.display=ui.fin.tab==='tx'?'':'none'}
 
 function finTop(){const f=ui.fin;
   if(f.tab==='more')return`<div class=tb><b class=tt1>Ещё</b></div>`;

@@ -27,9 +27,24 @@ function watch(){stopBook();if(!S.book||!USER)return;
     for(const[id,v]of Object.entries(S.dirty||{})){const l=S.fin.tx.find(t=>t.id===id);if(v&&l)map.set(id,l);else map.delete(id)}
     S.fin.tx=[...map.values()];gotT=true;snapLocal();persist();ready();processRecurring();redraw()},fail))}
 function redraw(){render();if(sheetFn===shareHTML)refreshSheet()}
-window.startSync=b=>{BE=b;if(!BE)return;snapLocal();BE.onUser(async u=>{USER=u;stopBook();INVITES=[];if(u){
+window.startSync=b=>{BE=b;if(!BE)return;snapLocal();BE.onUser(async u=>{let done;authDone=new Promise(r=>done=r);USER=u;stopBook();INVITES=[];if(u){
       try{const L=await BE.findBooks(u.email);if(S.book&&!L.some(x=>x.id===S.book))S.book=null;INVITES=L.filter(x=>x.id!==S.book)}catch(e){fail(e)}
-      if(S.book)watch();else if(INVITES.length&&!S.fin.tx.length)joinBook(INVITES[0].id)}redraw()})};
+      if(S.book)watch();else if(INVITES.length&&!S.fin.tx.length)joinBook(INVITES[0].id)}done();redraw()})};
+let authDone=null,INVMAIL='';
+// одно поле и одна кнопка: вход и общий учёт создаются по пути
+async function addPerson(){const el=$('#invMail'),m=(el?el.value:INVMAIL).trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(m))return toast('Введи почту');INVMAIL=m;
+  if(!USER){await BE.signIn();for(let i=0;i<50&&!USER;i++)await new Promise(r=>setTimeout(r,100))}
+  if(!USER)return;await authDone;
+  if(m===USER.email)return toast('Это твоя почта, впиши почту другого человека');
+  const mine=INVITES.find(b=>b.owner===USER.email);let members,owner=USER.email,id;
+  if(!S.book&&mine){members=mine.members;joinBook(mine.id)}
+  if(!S.book){await createBook();members=[USER.email]}
+  else if(!members){for(let i=0;i<50&&!BOOK;i++)await new Promise(r=>setTimeout(r,100));if(!BOOK)throw new Error('book not loaded');members=BOOK.members;owner=BOOK.owner}
+  id=S.book;
+  if(owner!==USER.email)return toast('Добавлять людей может только владелец учёта');
+  if(!members.includes(m))await BE.updateBook(id,{members:[...members,m]});
+  INVMAIL='';toast('Добавлено: '+m);refreshSheet()}
+
 function joinBook(id){if(S.fin.tx.length){try{localStorage.setItem(LS+'.before-join',JSON.stringify(S))}catch(e){}}
   S.book=id;S.fin.tx=[];S.fin.rec=[];S.dirty={};S.dirtyMeta=0;snapLocal();persist();INVITES=[];watch();toast('Подключено к общему учёту')}
 async function createBook(){const id=uid()+uid();track();
@@ -39,13 +54,15 @@ async function createBook(){const id=uid()+uid();track();
 // ---------- экран «Общий доступ» ----------
 function shareHTML(){let h=head('Общий доступ');
   if(!BE)return h+`<p class="pad mut">Облако ещё не подключено. Пока записи хранятся только на этом устройстве.</p>`;
-  if(!USER)return h+`<p class="pad mut">Войди через Google, чтобы вести учёт вдвоём.</p><div class=btns><button class="btn pri" data-a=gIn>Войти через Google</button></div>`;
+  const form=`<div class=fld><label>Почта Google того, кого добавить</label><input id=invMail type=email autocomplete=off placeholder="name@gmail.com" value="${esc(INVMAIL)}"></div><div class=btns><button class="btn pri" data-a=invite>Добавить</button></div>`;
+  const hint=`<p class="mut xs pad">Этот человек ставит приложение, открывает «Общий доступ» и входит под этой почтой.</p>`;
+  if(!USER)return h+form+hint+`<p class="mut xs pad">В первый раз откроется вход в Google.</p><div class=btns><button class=btn data-a=gIn>Меня пригласили: войти</button></div>`;
   h+=`<div class="card pad"><b>${esc(USER.name)}</b><div class="mut sm">${esc(USER.email)}</div></div>`;
   for(const b of INVITES)h+=`<div class="card pad"><div class=sm>Тебя пригласил(а) ${esc(b.owner)}</div><div class=btns><button class="btn pri" data-a=join data-v="${b.id}">Подключиться к общему учёту</button></div>${S.fin.tx.length?'<p class="mut xs">Твои прежние записи сохранятся отдельной копией на этом устройстве.</p>':''}</div>`;
-  if(!S.book)h+=`<div class=btns><button class="btn pri" data-a=mkBook>Создать общий учёт</button></div>`;
+  if(!S.book)h+=form+hint;
   else if(BOOK){const own=BOOK.owner===USER.email;
     h+=`<div class=sech>Участники</div><div class=card>${BOOK.members.map(m=>`<div class=srow>${icon('people')}<span class=ell>${esc(BOOK.names?.[m]||m)}${m===BOOK.owner?' <span class="mut xs">владелец</span>':''}</span><span class=sp></span>${own&&m!==USER.email?`<button class="ib dng" data-a=kick data-v="${esc(m)}" aria-label="Убрать">${icon('trash')}</button>`:''}</div>`).join('')}</div>`;
-    if(own)h+=`<div class=fld><label>Почта Google того, кого добавить</label><input id=invMail type=email autocomplete=email placeholder="name@gmail.com"></div><div class=btns><button class="btn pri" data-a=invite>Добавить</button></div><p class="mut xs">Этот человек открывает приложение, заходит в «Общий доступ» и входит под этой почтой.</p>`}
+    if(own)h+=form+hint}
   else h+=`<p class="pad mut">Загружаю…</p>`;
   return h+`<div class=btns><button class=btn data-a=gOut>Выйти</button></div>`}
 
@@ -69,31 +86,47 @@ function keyHTML(){return head('Помощник Gemini')+`<div class="card pad"
 
 // ---------- голос и текст: записи добавляются сами ----------
 let VC=null,REC=null;
-const VSCHEMA={type:'object',properties:{records:{type:'array',items:{type:'object',properties:{type:{type:'string',enum:['exp','inc','tr']},sum:{type:'number'},account:{type:'string'},to:{type:'string'},cat:{type:'string'},sub:{type:'string'},note:{type:'string'},date:{type:'string'}},required:['type','sum','account','to','cat','sub','note','date']}}},required:['records']};
-function voiceHTML(){const h=head('Скажи или напиши');
-  if(VC.done)return h+`<p class="mut sm">Добавлено: ${VC.done.length}</p>${txGroups(VC.done.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean))}<div class=btns><button class="btn pri" data-a=close>Готово</button><button class=btn data-a=voiceMore>Ещё</button><button class="btn dng" data-a=voiceUndo>Отменить</button></div>`;
-  return h+`<div class=center><button class="mic ${VC.on?'on':''}" data-a=mic aria-label="Говорить">${icon('mic','big')}</button><p class="mut sm">${VC.busy?'Разбираю…':VC.on?'Слушаю…':'Например: «купил хлеб за 20 и заправился на 500 картой»'}</p></div>
-  <textarea id=vtext rows=3 placeholder="Или напиши здесь">${esc(VC.text)}</textarea>${VC.err?`<p class="exp sm">${esc(VC.err)}</p>`:''}<div class=btns><button class="btn pri" data-a=voiceSend ${VC.busy?'disabled':''}>Добавить</button></div>`}
+const VSCHEMA={type:'object',properties:{records:{type:'array',items:{type:'object',properties:{type:{type:'string',enum:['exp','inc','tr']},sum:{type:'number'},account:{type:'string'},to:{type:'string'},cat:{type:'string'},sub:{type:'string'},note:{type:'string'},date:{type:'string'}},required:['type','sum','account','to','cat','sub','note','date']}},heard:{type:'string'}},required:['records','heard']};
+function voiceHTML(){const h=head('ИИ-помощник');
+  if(VC.done)return h+`<p class="mut sm">Добавлено: ${VC.done.length}</p>${VC.heard?`<p class="mut sm">Услышал: «${esc(VC.heard)}»</p>`:''}${txGroups(VC.done.map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean))}<div class=btns><button class="btn pri" data-a=close>Готово</button><button class=btn data-a=voiceMore>Ещё</button><button class="btn dng" data-a=voiceUndo>Отменить</button></div>`;
+  return h+`<div class=center><button class="mic ${VC.on?'on':''}" data-a=mic aria-label="Говорить">${icon('mic','big')}</button><p class="mut sm">${VC.busy?'Разбираю…':VC.on?'Записываю. Нажми ещё раз, когда закончишь.':'Например: «купил хлеб за 20 и заправился на 500 картой»'}</p></div>
+  <textarea id=vtext rows=3 placeholder="Или напиши здесь">${esc(VC.text)}</textarea>${VC.err?`<p class="exp sm">${esc(VC.err)}</p>`:''}<div class=btns><button class="btn pri" data-a=voiceSend ${VC.busy?'disabled':''}>Добавить</button></div><div class=btns><button class=btn data-a=scan>${icon('camera')} Сканировать чек</button><button class=btn data-a=aiKey>Ключ Gemini</button></div>`}
 const voiceShow=()=>{if(sheetFn===voiceHTML)refreshSheet()};
-function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){VC.err='Здесь нет распознавания речи. Нажми микрофон на клавиатуре в поле ниже.';return voiceShow()}
-  if(REC){REC.stop();return}
-  const me=VC;REC=new R();REC.lang='ru-RU';REC.interimResults=true;REC.continuous=false;
-  REC.onresult=e=>{me.text=[...e.results].map(r=>r[0].transcript).join(' ');const t=$('#vtext');if(t&&VC===me)t.value=me.text};
-  REC.onerror=e=>{me.failed=true;me.err=e.error==='not-allowed'?'Разреши приложению доступ к микрофону.':'Не расслышал, попробуй ещё раз.'};
-  REC.onend=()=>{REC=null;me.on=false;if(VC!==me||sheetFn!==voiceHTML)return;if(me.text.trim()&&!me.failed)voiceSend();else voiceShow()};
-  me.on=true;me.err='';me.failed=false;me.text='';voiceShow();REC.start()}
-async function voiceSend(){const me=VC,t=$('#vtext');if(t)me.text=t.value;if(REC){REC.onresult=REC.onerror=REC.onend=null;REC.abort();REC=null;me.on=false}if(!me.text.trim()||me.busy)return;
+async function toWav(blob){const C=window.AudioContext||window.webkitAudioContext,ctx=new C();let buf;
+  try{buf=await ctx.decodeAudioData(await blob.arrayBuffer())}finally{ctx.close()}
+  const rate=16000,off=new OfflineAudioContext(1,Math.max(1,Math.ceil(buf.duration*rate)),rate),src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
+  const pcm=(await off.startRendering()).getChannelData(0),v=new DataView(new ArrayBuffer(44+pcm.length*2)),w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  w(0,'RIFF');v.setUint32(4,36+pcm.length*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,pcm.length*2,true);
+  pcm.forEach((x,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,x))*32767,true));
+  return await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(new Blob([v],{type:'audio/wav'}))})}
+// запись голоса уходит в Gemini целиком: он сам слушает и разбирает
+async function listen(){if(REC){REC.stop();return}
+  const me=VC;if(me.busy||me.starting)return;if(!aiReady())return needAI();
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){me.err='Здесь нельзя записать голос. Напиши в поле ниже.';return voiceShow()}
+  let stream;me.starting=true;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){me.err='Разреши приложению доступ к микрофону.';return voiceShow()}finally{me.starting=false}
+  const stop=()=>stream.getTracks().forEach(t=>t.stop()),open=()=>VC===me&&sheetFn===voiceHTML;
+  if(!open())return stop();
+  const chunks=[],r=new MediaRecorder(stream),t0=Date.now();REC=r;
+  const watch=setInterval(()=>{if((!open()||Date.now()-t0>60000)&&r.state!=='inactive')r.stop()},300);
+  r.ondataavailable=e=>chunks.push(e.data);
+  r.onstop=async()=>{clearInterval(watch);stop();if(REC===r)REC=null;me.on=false;if(!open())return;
+    me.busy=true;voiceShow();
+    try{me.audio=await toWav(new Blob(chunks,{type:r.mimeType}))}catch(e){console.error(e);me.busy=false;me.err='Запись не получилась, попробуй ещё раз.';return voiceShow()}
+    me.busy=false;if(open())voiceSend()};
+  me.on=true;me.err='';me.audio=null;r.start();voiceShow()}
+async function voiceSend(){const me=VC,t=$('#vtext');if(t)me.text=t.value;if(REC||me.busy)return;const said=me.text.trim(),audio=said?null:me.audio;if(!said&&!audio)return;
   if(!aiReady())return needAI();me.busy=true;me.err='';voiceShow();
   try{const f=S.fin,list=type=>f.cats[type].map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
     const def=accById(f.set.lastAcc)||f.accounts.find(a=>!a.hidden);
-    const r=await askAI([`Ты ведёшь домашнюю бухгалтерию. Сейчас ${dt(new Date())} (${WDF[new Date().getDay()]}), валюта ${f.set.cur}. Разбери фразу на записи: exp расход, inc доход, tr перевод между счетами. Счета: ${f.accounts.filter(a=>!a.hidden).map(a=>a.name).join('; ')}. Если счёт не назван, бери "${def?.name}". Для tr укажи to (куда), иначе пусто. Категории расходов: ${list('exp')}. Категории доходов: ${list('inc')}. cat и sub строго из списков (sub пустая, если не подходит; для tr обе пустые). note — коротко что это. date в формате YYYY-MM-DDTHH:MM. Ничего не выдумывай: без суммы запись не создавай. Фраза: «${me.text.trim()}»`],VSCHEMA);
+    const r=await askAI([`Ты ведёшь домашнюю бухгалтерию. Сейчас ${dt(new Date())} (${WDF[new Date().getDay()]}), валюта ${f.set.cur}. Разбери фразу на записи: exp расход, inc доход, tr перевод между счетами. Счета: ${f.accounts.filter(a=>!a.hidden).map(a=>a.name).join('; ')}. Если счёт не назван, бери "${def?.name}". Для tr укажи to (куда), иначе пусто. Категории расходов: ${list('exp')}. Категории доходов: ${list('inc')}. cat и sub строго из списков (sub пустая, если не подходит; для tr обе пустые). note — коротко что это. date в формате YYYY-MM-DDTHH:MM. Ничего не выдумывай: без суммы запись не создавай. В heard напиши дословно, что сказано или написано. ${audio?'Фраза в аудиозаписи (говорят по-русски, возможны румынские названия).':'Фраза: «'+said+'»'}`,...(audio?[{inlineData:{mimeType:'audio/wav',data:audio}}]:[])],VSCHEMA);
     if(VC!==me||sheetFn!==voiceHTML)return;
     const norm=s=>String(s||'').trim().toLowerCase(),acc=n=>f.accounts.find(a=>norm(a.name)===norm(n)),done=[];
     for(const x of r.records||[]){const sum=Math.round((+x.sum||0)*100)/100;if(!(sum>0))continue;const type=['exp','inc','tr'].includes(x.type)?x.type:'exp';
       const from=acc(x.account)||def;if(!from)continue;let c=null,to=null;
       if(type==='tr'){to=acc(x.to);if(!to||to.id===from.id)continue}else c=f.cats[type].find(c=>norm(c.name)===norm(x.cat))||f.cats[type].find(c=>c.name==='Другое')||f.cats[type][0];
-      const id=uid();f.tx.push({id,type,date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x.date)?x.date.slice(0,16):dt(new Date()),acc:from.id,to:to?.id||null,cat:c?.id||null,sub:c?.subs.find(s=>norm(s.name)===norm(x.sub))?.id||null,amt:sum,note:String(x.note||'').trim(),desc:me.text.trim()});done.push(id)}
-    me.busy=false;if(done.length){me.done=done;save();render()}else me.err='Не нашёл суммы или счёт. Скажи, что и за сколько.';
+      const id=uid();f.tx.push({id,type,date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x.date)?x.date.slice(0,16):dt(new Date()),acc:from.id,to:to?.id||null,cat:c?.id||null,sub:c?.subs.find(s=>norm(s.name)===norm(x.sub))?.id||null,amt:sum,note:String(x.note||'').trim(),desc:String(said||r.heard||'').trim()});done.push(id)}
+    me.busy=false;me.heard=String(r.heard||'').trim();if(done.length){me.audio=null;me.done=done;save();render()}else me.err='Не нашёл суммы или счёт. Скажи, что и за сколько.';
   }catch(e){console.error(e);me.busy=false;me.err=aiError(e)}
   if(VC===me)voiceShow()}
 
@@ -139,10 +172,10 @@ Object.assign(ACT,{
   gIn:()=>BE.signIn().catch(fail),gOut:async()=>{await BE.signOut();refreshSheet()},
   mkBook:()=>createBook().then(()=>refreshSheet()).catch(fail),
   join:v=>{joinBook(v);refreshSheet()},
-  invite:()=>{const m=$('#invMail').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(m))return toast('Введи почту');if(BOOK.members.includes(m))return toast('Уже добавлен');BE.updateBook(S.book,{members:[...BOOK.members,m]}).then(()=>toast('Добавлено')).catch(fail)},
+  invite:()=>{addPerson().catch(fail)},
   kick:(v,el)=>{if(!armed(el))return;BE.updateBook(S.book,{members:BOOK.members.filter(m=>m!==v)}).catch(fail)},
   scan:()=>$('#scanf').click(),scanSave,
-  voice:()=>{VC={text:'',on:false};openSheet(voiceHTML);listen()},mic:listen,voiceSend,
+  ai:()=>{VC={text:'',on:false};openSheet(voiceHTML)},voice:()=>{VC={text:'',on:false};openSheet(voiceHTML);listen()},mic:listen,voiceSend,
   voiceMore:()=>{VC={text:'',on:false};refreshSheet();listen()},
   voiceUndo:()=>{S.fin.tx=S.fin.tx.filter(t=>!VC.done.includes(t.id));save();closeSheet();toast('Отменено')},
   aiKey:()=>openSheet(keyHTML),
