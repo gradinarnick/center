@@ -70,13 +70,14 @@ function shareHTML(){let h=head('Общий доступ');
 const KEY='center.fin.gemini';
 const gkey=()=>{try{return localStorage.getItem(KEY)||''}catch(e){return''}};
 const aiReady=()=>!!(gkey()||(window.FIN_AI_LOGIC&&BE&&USER));
-async function askAI(parts,schema){
+async function askAI(parts,schema,heavy){
   const k=gkey();if(!k)return BE.ai(parts,schema);let last;
-  for(const model of ['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']){try{
-    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':k},
-      body:JSON.stringify({contents:[{parts:parts.map(p=>typeof p==='string'?{text:p}:p)}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema}})});
+  const L=heavy?[['gemini-3.8-flash'],['gemini-3.6-flash'],['gemini-3.5-flash-lite']]:[['gemini-3.6-flash','minimal'],['gemini-3.5-flash-lite','minimal'],['gemini-3.8-flash','low'],['gemini-3.5-flash-lite']];
+  for(const[model,think]of L){try{
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':k},signal:AbortSignal.timeout?.(heavy?45000:20000),
+      body:JSON.stringify({contents:[{parts:parts.map(p=>typeof p==='string'?{text:p}:p)}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema,...(think?{thinkingConfig:{thinkingLevel:think}}:{})}})});
     if(!r.ok)throw Object.assign(new Error('Gemini '+r.status),{status:r.status});
-    const j=await r.json();return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''))}catch(e){last=e}}
+    const j=await r.json();return JSON.parse(j.candidates[0].content.parts.map(p=>p.thought?'':p.text||'').join(''))}catch(e){last=e;if([401,403,429].includes(e.status))break}}
   throw last}
 const aiError=e=>[400,401,403].includes(e?.status)?'Ключ Gemini не принят. Проверь его в «Ещё → Помощник Gemini».':e?.status===429?'Лимит Gemini на сейчас исчерпан, попробуй позже.':!gkey()?'Встроенный Gemini ещё не включён. Нажми «Ключ Gemini» и вставь свой ключ.':'Gemini не ответил. Проверь интернет и попробуй ещё раз.';
 const needAI=()=>{toast('Сначала вставь ключ Gemini');openSheet(keyHTML)};
@@ -137,14 +138,34 @@ function dSend(all){const t=$('#draft');if(t)DR.text=t.value;const cut=all?DR.te
 document.addEventListener('input',e=>{if(e.target.id!=='draft')return;DR.text=e.target.value;DERR='';dsave();
   if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')dSend(false)});
 // разговор с помощником: отвечает, переспрашивает, записывает и считает
-const CSCHEMA={type:'object',properties:{heard:{type:'string'},reply:{type:'string'},records:VSCHEMA.properties.records,remove:{type:'array',items:{type:'string'}}},required:['heard','reply','records','remove']};
-let CH={msgs:[],busy:false,rec:false,text:'',mute:false};
+const CSCHEMA={type:'object',properties:{heard:{type:'string'},reply:{type:'string'},records:VSCHEMA.properties.records,remove:{type:'array',items:{type:'string'}},actions:{type:'array',items:{type:'object',properties:{do:{type:'string',enum:['open','account_add','account_rename','account_balance','account_hide','category_add','category_rename','budget_set','currency','export_csv','receipt']},screen:{type:'string',enum:['records','calendar','weeks','months','totals','stats','budget','draft','accounts','account','more']},name:{type:'string'},newName:{type:'string'},kind:{type:'string',enum:['exp','inc','cash','card','save']},amount:{type:'number'},month:{type:'integer'},year:{type:'integer'}},required:['do']}}},required:['heard','reply','records','remove','actions']};
+function doActions(list){const f=S.fin,n=s=>String(s||'').trim().toLowerCase(),acc=x=>f.accounts.find(a=>n(a.name)===n(x)),cat=(x,k)=>[...(k==='inc'?[]:f.cats.exp),...(k==='exp'?[]:f.cats.inc)].find(c=>n(c.name)===n(x));
+  const keep=()=>JSON.stringify([f.accounts,f.cats,f.budgets,f.set.cur]),before=keep();let go=false,receipt=false;const failed=[];
+  for(const a of list||[]){let ok=true;const num=typeof a.amount==='number'&&isFinite(a.amount)?Math.round(a.amount*100)/100:null;
+    if(a.do==='open'){const u=ui.fin,sub={records:'daily',calendar:'cal',weeks:'week',months:'month',totals:'sum'}[a.screen];
+      if(a.screen==='account'&&!acc(a.name))ok=false;else{go=true;Object.assign(u,{acc:null,scat:null});
+        if(a.month>=1&&a.month<=12){u.m=a.month-1;u.per='M'}if(a.year>2000)u.y=a.year;
+        if(sub)Object.assign(u,{tab:'tx',sub});else if(a.screen==='stats'||a.screen==='budget')Object.assign(u,{tab:'stats',ssub:a.screen});
+        else if(a.screen==='account')Object.assign(u,{tab:'acc',acc:acc(a.name).id});else u.tab={draft:'draft',accounts:'acc',more:'more'}[a.screen]||u.tab}}
+    else if(a.do==='account_add'){if(!a.name||acc(a.name))ok=false;else f.accounts.push({id:uid(),name:a.name.trim(),group:{cash:'cash',save:'save',card:'debit'}[a.kind]||'debit',init:num||0,inTotal:true,hidden:false,desc:''})}
+    else if(a.do==='account_rename'){const x=acc(a.name);if(x&&a.newName)x.name=a.newName.trim();else ok=false}
+    else if(a.do==='account_balance'){const x=acc(a.name);if(x&&num!==null)x.init=Math.round(((+x.init||0)+num-(balances()[x.id]||0))*100)/100;else ok=false}
+    else if(a.do==='account_hide'){const x=acc(a.name);if(x)x.hidden=true;else ok=false}
+    else if(a.do==='category_add'){const k=a.kind==='inc'?'inc':'exp';if(a.name&&!cat(a.name,k))f.cats[k].push({id:uid(),name:a.name.trim(),emoji:'tag',subs:[]});else ok=false}
+    else if(a.do==='category_rename'){const c=cat(a.name,a.kind);if(c&&a.newName)c.name=a.newName.trim();else ok=false}
+    else if(a.do==='budget_set'){const c=cat(a.name,'exp');if(c&&num>0)f.budgets[c.id]=num;else if(c&&num===0)delete f.budgets[c.id];else ok=false}
+    else if(a.do==='currency'){if(a.name)f.set.cur=a.name.trim().slice(0,6);else ok=false}
+    else if(a.do==='export_csv')ACT.csvAll();
+    else if(a.do==='receipt')receipt=true;
+    if(!ok)failed.push(a.name||a.screen||a.do)}
+  return{snap:keep()!==before?before:null,go,receipt,failed}}
+let CH={msgs:[],busy:false,rec:false,live:null,text:'',mute:false};
 try{CH.mute=localStorage.getItem('center.fin.mute')==='1'}catch(e){}
 const bubble=m=>{const L=(m.ids||[]).map(id=>S.fin.tx.find(t=>t.id===id)).filter(Boolean);
-  return`<div class="msg ${m.me?'me':''} ${m.err?'err':''}">${esc(m.t)}</div>${L.length||m.removed?.length?`<div class=madd>${L.map(t=>txRow(t)).join('')}<button class=dclear data-a=aiUndo data-v="${CH.msgs.indexOf(m)}">${m.removed?.length?'Вернуть как было':'Отменить запись'}</button></div>`:''}`};
+  return`<div class="msg ${m.me?'me':''} ${m.err?'err':''}">${esc(m.t)}</div>${m.receipt?'<button class="btn pri" data-a=scan>Сфотографировать чек</button>':''}${L.length||m.removed?.length||m.snap?`<div class=madd>${L.map(t=>txRow(t)).join('')}<button class=dclear data-a=aiUndo data-v="${CH.msgs.indexOf(m)}">${m.removed?.length||m.snap?'Вернуть как было':'Отменить запись'}</button></div>`:''}`};
 function aiHTML(){return head('Помощник',`<button class=ib data-a=aiMute aria-label="Голос ответа">${CH.mute?'🔇':'🔊'}</button>`)+
   `<div class=chat>${CH.msgs.length?CH.msgs.map(bubble).join(''):'<div class=msg>Привет! Говори или пиши как обычно. Например: «купил хлеб за двадцать» или «сколько я потратил в этом месяце?»</div>'}
-  ${CH.rec?'<p class=chst>Слушаю… замолчи на пару секунд</p>':CH.busy?'<p class=chst>Думаю…</p>':''}</div>
+  ${CH.rec&&CH.live!==null?`<div class="msg me" id=live>${esc(CH.live||'…')}</div>`:''}${CH.rec?'<p class=chst>Слушаю…</p>':CH.busy?'<p class=chst>Думаю…</p>':''}</div>
   <div class=cbar><input id=chin autocomplete=off enterkeyhint=send placeholder="Напиши сообщение" value="${esc(CH.text)}"><button class=dbtn data-a=aiSend aria-label="Отправить">➤</button><button class="dbtn mic2 ${CH.rec?'on':''}" data-a=aiTap aria-label="Говорить">${icon('mic')}</button></div>`}
 const aiShow=()=>{if(sheetFn!==aiHTML)return;const had=document.activeElement?.id==='chin';refreshSheet();const i=$('#chin');if(!i)return;if(had)i.focus();i.scrollIntoView({block:'end'})};
 function speak(t){if(CH.mute||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ru-RU';speechSynthesis.speak(u)}
@@ -154,25 +175,27 @@ function chatContext(){const f=S.fin,B=balances(),list=type=>f.cats[type].map(c=
   return`Счета и остатки: ${f.accounts.filter(a=>!a.hidden).map(a=>a.name+' = '+(B[a.id]||0).toFixed(2)).join('; ')}.
 Категории расходов: ${list('exp')}. Категории доходов: ${list('inc')}.
 Суммы по месяцам и категориям:\n${Object.entries(sums).sort().reverse().slice(0,150).map(([k,v])=>k+' '+v.toFixed(2)).join('\n')||'пусто'}
-Последние записи (id|дата|тип|сумма|счёт|категория|заметка):\n${[...f.tx].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,150).map(t=>[t.id,t.date,t.type,t.amt,accName(t.acc),name(t),t.note||''].join('|')).join('\n')||'пусто'}`}
+Последние записи (id|дата|тип|сумма|счёт|категория|заметка):\n${[...f.tx].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).map(t=>[t.id,t.date,t.type,t.amt,accName(t.acc),name(t),t.note||''].join('|')).join('\n')||'пусто'}`}
 async function chatSend(text,audio){
   if(CH.busy)return;CH.busy=true;
   const hist=CH.msgs.filter(m=>!m.err).slice(-12).map(m=>(m.me?'Пользователь: ':'Ты: ')+m.t).join('\n');
   const mine={me:true,t:text||'🎤 …'};CH.msgs.push(mine);aiShow();
   try{const f=S.fin,def=accById(f.set.lastAcc)||f.accounts.find(a=>!a.hidden);
     const r=await askAI([`Ты доброжелательный помощник в приложении домашних финансов. Разговаривай по-русски, просто и коротко, как живой человек (1–3 предложения, без разметки). Сейчас ${dt(new Date())} (${WDF[new Date().getDay()]}), валюта ${f.set.cur}.
-Ты умеешь: записывать расходы, доходы и переводы (records), отвечать на вопросы о деньгах по данным ниже, удалять записи, которые пользователь прямо просит удалить (их id в remove). Изменить запись = удалить и создать заново.
-Правила: человек говорит свободно, с оговорками и ошибками распознавания; пойми смысл. Если не хватает суммы или непонятно, что он хочет, не угадывай, а переспроси в reply. Числа и остатки бери только из данных. Если счёт не назван, бери "${def?.name}". cat и sub строго из списков (для tr пустые). date в формате YYYY-MM-DDTHH:MM. records и remove пустые, если человек просто спрашивает или разговаривает. В reply скажи, что именно записал или удалил.
+Ты умеешь: записывать расходы, доходы и переводы (records), управлять приложением (actions), отвечать на вопросы о деньгах по данным ниже, удалять записи, которые пользователь прямо просит удалить (их id в remove). Изменить запись = удалить и создать заново.
+Правила: человек говорит свободно, с оговорками и ошибками распознавания; пойми смысл. Если не хватает суммы или непонятно, что он хочет, не угадывай, а переспроси в reply. Числа и остатки бери только из данных. Если счёт не назван, бери "${def?.name}". cat и sub строго из списков (для tr пустые). date в формате YYYY-MM-DDTHH:MM. actions: open открывает экран (screen; month и year, если назван период; account с name — конкретный счёт); account_add (name, kind cash/card/save, amount — начальный остаток); account_rename (name,newName); account_balance — человек говорит, сколько сейчас на счёте (name, amount), не создавай для этого доход; account_hide; category_add (name, kind exp/inc); category_rename; budget_set (name — категория расходов, amount, 0 убирает); currency (name); export_csv; receipt — сфотографировать чек. Удалять счета и категории ты не можешь: скажи, что это делается вручную. records, remove и actions пустые, если человек просто спрашивает или разговаривает. В reply скажи, что именно записал или удалил.
 ${chatContext()}
 Разговор до этого:\n${hist||'нет'}
 ${audio?'Новое сообщение пользователя в аудиозаписи. В heard напиши его дословно.':'Новое сообщение пользователя: «'+text+'». В heard повтори его.'}`,...(audio?[{inlineData:{mimeType:'audio/wav',data:audio}}]:[])],CSCHEMA);
     if(audio)mine.t=String(r.heard||'').trim()||'🎤 (не расслышал)';
     const gone=(r.remove||[]).filter(id=>f.tx.some(t=>t.id===id));
     const removed=f.tx.filter(t=>gone.includes(t.id));f.tx=f.tx.filter(t=>!gone.includes(t.id));
+    const act=doActions(r.actions);
     const ids=addRecords(r.records,mine.t,def);
     const reply=String(r.reply||'').trim()||(ids.length?'Записал.':'Не понял, скажи ещё раз другими словами.');
-    CH.msgs.push({t:reply,ids,removed});
-    if(ids.length||removed.length){DR.ids=[...ids,...DR.ids].slice(0,30);dsave();save();render()}
+    CH.msgs.push({t:reply+(act.failed.length?' Не получилось: '+act.failed.join(', ')+'.':''),ids,removed,snap:act.snap,receipt:act.receipt});
+    if(act.go){CH.busy=false;save();closeSheet();window.scrollTo(0,0);toast(reply);speak(reply);return}
+    if(ids.length||removed.length||act.snap){DR.ids=[...ids,...DR.ids].slice(0,30);dsave();save();render()}
     speak(reply)}
   catch(e){console.error(e);if(audio)mine.t='🎤 голосовое';CH.msgs.push({t:aiError(e),err:true})}
   CH.busy=false;aiShow()}
@@ -183,6 +206,29 @@ async function aiTap(){if(REC){REC.stop();return}
   if(DSTART)return;if(!aiReady())return needAI();
   if(sheetFn!==aiHTML)openSheet(aiHTML);aiShow();
   if(CH.busy)return;window.speechSynthesis?.cancel();
+  if(SR&&!noSR)return listenLive();
+  return recordAudio()}
+// слова видны сразу: распознаёт сам телефон, Gemini получает готовый текст
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let noSR=false;
+function listenLive(){let text='',cur='',last=Date.now(),done=false,over=false,fall=false,rec,w;const t0=Date.now();
+  const L={drop:false,stop(){if(done)return;done=true;try{rec.stop()}catch(e){finish()}setTimeout(finish,1200)}};
+  const all=()=>(text+' '+cur).trim();
+  function finish(){if(over)return;over=true;done=true;clearInterval(w);text=all();cur='';if(REC===L)REC=null;CH.rec=false;CH.live=null;
+    try{rec.abort()}catch(e){}
+    if(L.drop||sheetFn!==aiHTML)return aiShow();
+    if(text)return chatSend(text,null);
+    if(fall)return recordAudio();
+    CH.msgs.push({t:'Не расслышал. Нажми микрофон и скажи ещё раз.',err:true});aiShow()}
+  function start(){rec=new SR();const me=rec;rec.lang='ru-RU';rec.interimResults=true;rec.continuous=false;
+    rec.onresult=e=>{if(me!==rec||over)return;cur=[...e.results].map(r=>r[0].transcript).join('');last=Date.now();CH.live=all();const b=$('#live');if(b){b.textContent=CH.live;b.scrollIntoView({block:'nearest'})}};
+    rec.onerror=e=>{if(['not-allowed','service-not-allowed','network','language-not-supported','audio-capture'].includes(e.error)){noSR=fall=true;done=true}};
+    rec.onend=()=>{if(me!==rec||over)return;text=all();cur='';if(!done&&(text?Date.now()-last<1500:Date.now()-t0<8000)){try{start();return}catch(e){}}finish()};
+    rec.start()}
+  try{start()}catch(e){noSR=true;return recordAudio()}
+  REC=L;CH.rec=true;CH.live='';
+  w=setInterval(()=>{if(sheetFn!==aiHTML){L.drop=true;return L.stop()}const now=Date.now();if((all()&&now-last>1600)||(!all()&&now-t0>8000)||now-t0>60000)L.stop()},100);
+  aiShow()}
+async function recordAudio(){if(DSTART)return;
   const no=m=>{CH.msgs.push({t:m,err:true});aiShow()};
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return no('Здесь нельзя записать голос. Напиши мне текстом.');
   let stream;DSTART=true;
@@ -213,7 +259,7 @@ async function scanFile(file){
   if(!aiReady())return needAI();
   SC={busy:true};openSheet(scanHTML);
   try{const cats=S.fin.cats.exp.map(c=>c.name+(c.subs.length?' ('+c.subs.map(s=>s.name).join(', ')+')':'')).join('; ');
-    const r=await askAI([`Это фото кассового чека (Молдова; язык румынский или русский). Извлеки название магазина, дату и время в формате YYYY-MM-DDTHH:MM (пустая строка, если не видно), итоговую сумму и все позиции с ценой с учётом скидок. Каждой позиции подбери категорию cat и подкатегорию sub (пустая строка, если не подходит) строго из списка: ${cats}. Названия позиций оставь как в чеке. Ничего не выдумывай: если это не чек, верни пустой список items.`,{inlineData:{mimeType:'image/jpeg',data:await shrink(file)}}],SCHEMA);
+    const r=await askAI([`Это фото кассового чека (Молдова; язык румынский или русский). Извлеки название магазина, дату и время в формате YYYY-MM-DDTHH:MM (пустая строка, если не видно), итоговую сумму и все позиции с ценой с учётом скидок. Каждой позиции подбери категорию cat и подкатегорию sub (пустая строка, если не подходит) строго из списка: ${cats}. Названия позиций оставь как в чеке. Ничего не выдумывай: если это не чек, верни пустой список items.`,{inlineData:{mimeType:'image/jpeg',data:await shrink(file)}}],SCHEMA,true);
     if(!r.items?.length){SC={err:'На фото не найдено позиций чека. Сними ближе и ровнее.'};return refreshSheet()}
     const norm=s=>String(s||'').trim().toLowerCase();
     SC={store:r.store||'',date:/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(r.date)?r.date.slice(0,16):dt(new Date()),total:+r.total||0,acc:accById(S.fin.set.lastAcc)?S.fin.set.lastAcc:S.fin.accounts[0]?.id,
@@ -251,7 +297,7 @@ Object.assign(ACT,{
   kick:(v,el)=>{if(!armed(el))return;BE.updateBook(S.book,{members:BOOK.members.filter(m=>m!==v)}).catch(fail)},
   scan:()=>$('#scanf').click(),scanSave,
   aiTap,aiSend:aiSendText,aiMute:()=>{CH.mute=!CH.mute;window.speechSynthesis?.cancel();try{localStorage.setItem('center.fin.mute',CH.mute?'1':'0')}catch(e){}aiShow()},
-  aiUndo:v=>{const m=CH.msgs[+v];if(!m)return;const ids=new Set(m.ids);S.fin.tx=S.fin.tx.filter(t=>!ids.has(t.id));S.fin.tx.push(...(m.removed||[]));DR.ids=DR.ids.filter(i=>!ids.has(i));m.ids=[];m.removed=[];m.t+=' (отменено)';dsave();save();render();aiShow();toast('Отменено')},
+  aiUndo:v=>{const m=CH.msgs[+v];if(!m)return;const ids=new Set(m.ids);S.fin.tx=S.fin.tx.filter(t=>!ids.has(t.id));S.fin.tx.push(...(m.removed||[]));DR.ids=DR.ids.filter(i=>!ids.has(i));if(m.snap){const[a,c,b,cur]=JSON.parse(m.snap);Object.assign(S.fin,{accounts:a,cats:c,budgets:b});S.fin.set.cur=cur;m.snap=null}m.ids=[];m.removed=[];m.t+=' (отменено)';dsave();save();render();aiShow();toast('Отменено')},
   dGo:()=>dSend(true),dClear:()=>{DR.ids=[];dsave();dshow()},
   voice:()=>{ACT.nav('draft')},
   aiKey:()=>openSheet(keyHTML),
